@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- API КП «Київпастранс» с портала data.kyivcity.gov.ua (только http). -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">193.23.225.214</domain>
+        <domain includeSubdomains="false">193.23.225.211</domain>
+    </domain-config>
+</network-security-config>
