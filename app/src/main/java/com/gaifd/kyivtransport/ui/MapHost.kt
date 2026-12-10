@@ -17,7 +17,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gaifd.kyivtransport.data.Prefs
 import com.gaifd.kyivtransport.data.Vehicle
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
@@ -59,6 +58,7 @@ private val DARK_FILTER = ColorMatrixColorFilter(
 fun MapHost(
     prefs: Prefs,
     light: Boolean,
+    layer: MapLayer,
     vehicles: List<Vehicle>,
     selectedId: String?,
     onTap: (Vehicle?) -> Unit,
@@ -74,7 +74,7 @@ fun MapHost(
 
     val mapView = remember {
         MapView(ctx).apply {
-            setTileSource(TileSourceFactory.MAPNIK)
+            setTileSource(layer.source)
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             isTilesScaledToDpi = true
@@ -117,7 +117,8 @@ fun MapHost(
         factory = { mapView },
         modifier = Modifier.fillMaxSize(),
         update = { mv ->
-            mv.overlayManager.tilesOverlay.setColorFilter(if (light) null else DARK_FILTER)
+            if (mv.tileProvider.tileSource.name() != layer.source.name()) mv.setTileSource(layer.source)
+            mv.overlayManager.tilesOverlay.setColorFilter(if (light || !layer.recolor) null else DARK_FILTER)
             overlay.vehicles = vehicles
             overlay.selectedId = selectedId
             overlay.accent = accent

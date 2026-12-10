@@ -48,6 +48,8 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -116,6 +118,8 @@ fun MapScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
     var mapRef by remember { mutableStateOf<MapView?>(null) }
     var myLoc by remember { mutableStateOf<MyLocationNewOverlay?>(null) }
     var locOn by remember { mutableStateOf(false) }
+    var layer by remember { mutableStateOf(MapLayer.of(prefs.layer)) }
+    var showLayers by remember { mutableStateOf(false) }
 
     // Часы для «N с назад».
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -199,6 +203,7 @@ fun MapScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
         MapHost(
             prefs = prefs,
             light = C.light,
+            layer = layer,
             vehicles = visible,
             selectedId = selectedId,
             onTap = { v -> selectedId = v?.id; focusManager.clearFocus() },
@@ -274,6 +279,27 @@ fun MapScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
                 .padding(end = 12.dp, bottom = if (selected != null) 200.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            Box {
+                RoundButton(LayersIcon, "Карта") { showLayers = true }
+                DropdownMenu(
+                    expanded = showLayers,
+                    onDismissRequest = { showLayers = false },
+                    containerColor = C.bar,
+                ) {
+                    for (l in MapLayer.entries) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    (if (l == layer) "✓  " else "    ") + l.title,
+                                    fontWeight = if (l == layer) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (l == layer) C.accent else C.text,
+                                )
+                            },
+                            onClick = { layer = l; prefs.layer = l.ordinal; showLayers = false },
+                        )
+                    }
+                }
+            }
             RoundButton(Icons.Filled.List, "Маршруты") { showRoutes = true }
             RoundButton(Icons.Filled.LocationOn, "Где я", tint = if (locOn) C.accent else C.text) { locate() }
         }
@@ -719,7 +745,7 @@ private fun InfoDialog(
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "Данные: портал открытых данных Киева (data.kyivcity.gov.ua), КП «Київпастранс». Карта © участники OpenStreetMap.",
+                    "Данные: портал открытых данных Киева (data.kyivcity.gov.ua), КП «Київпастранс». Карта © участники OpenStreetMap или © Google.",
                     fontSize = 11.sp, color = C.faint,
                 )
             }
