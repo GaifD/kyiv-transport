@@ -12,8 +12,8 @@ android {
         applicationId = "com.gaifd.kyivtransport"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
     }
 
     // Постоянный ключ: каждая новая сборка ставится поверх старой, избранное сохраняется.

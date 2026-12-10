@@ -1,5 +1,7 @@
 package com.gaifd.kyivtransport.ui
 
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -15,26 +17,43 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gaifd.kyivtransport.data.Prefs
 import com.gaifd.kyivtransport.data.Vehicle
-import org.osmdroid.tileprovider.tilesource.XYTileSource
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.CopyrightOverlay
 
-/** Плитки CARTO на данных OpenStreetMap: тёмные и светлые, ключ не нужен. */
-private fun cartoTiles(name: String, style: String) = XYTileSource(
-    name, 0, 20, 256, "@2x.png",
-    arrayOf(
-        "https://a.basemaps.cartocdn.com/$style/",
-        "https://b.basemaps.cartocdn.com/$style/",
-        "https://c.basemaps.cartocdn.com/$style/",
-    ),
-    "© OpenStreetMap © CARTO",
+/**
+ * Карта OpenStreetMap (ключ не нужен). Для тёмной темы те же плитки перекрашиваем:
+ * почти без цвета и инвертируем — получается тёмная карта со светлыми улицами.
+ */
+private val DARK_FILTER = ColorMatrixColorFilter(
+    ColorMatrix().apply {
+        setSaturation(0.15f)
+        postConcat(
+            ColorMatrix(
+                floatArrayOf(
+                    -1f, 0f, 0f, 0f, 255f,
+                    0f, -1f, 0f, 0f, 255f,
+                    0f, 0f, -1f, 0f, 255f,
+                    0f, 0f, 0f, 1f, 0f,
+                )
+            )
+        )
+        // Чуть темнее и холоднее — под фон приложения.
+        postConcat(
+            ColorMatrix(
+                floatArrayOf(
+                    0.80f, 0f, 0f, 0f, 0f,
+                    0f, 0.86f, 0f, 0f, 4f,
+                    0f, 0f, 0.90f, 0f, 8f,
+                    0f, 0f, 0f, 1f, 0f,
+                )
+            )
+        )
+    }
 )
-
-private val DARK_TILES = cartoTiles("CartoDark", "dark_all")
-private val LIGHT_TILES = cartoTiles("CartoVoyager", "rastertiles/voyager")
 
 @Composable
 fun MapHost(
@@ -55,6 +74,7 @@ fun MapHost(
 
     val mapView = remember {
         MapView(ctx).apply {
+            setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             isTilesScaledToDpi = true
@@ -97,8 +117,7 @@ fun MapHost(
         factory = { mapView },
         modifier = Modifier.fillMaxSize(),
         update = { mv ->
-            val src = if (light) LIGHT_TILES else DARK_TILES
-            if (mv.tileProvider.tileSource.name() != src.name()) mv.setTileSource(src)
+            mv.overlayManager.tilesOverlay.setColorFilter(if (light) null else DARK_FILTER)
             overlay.vehicles = vehicles
             overlay.selectedId = selectedId
             overlay.accent = accent

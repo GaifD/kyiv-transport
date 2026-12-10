@@ -719,7 +719,7 @@ private fun InfoDialog(
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "Данные: портал открытых данных Киева (data.kyivcity.gov.ua), КП «Київпастранс». Карта © OpenStreetMap © CARTO.",
+                    "Данные: портал открытых данных Киева (data.kyivcity.gov.ua), КП «Київпастранс». Карта © участники OpenStreetMap.",
                     fontSize = 11.sp, color = C.faint,
                 )
             }
