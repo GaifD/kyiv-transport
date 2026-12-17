@@ -1,0 +1,29 @@
+name: Update route data
+
+# Линии маршрутов и остановки: GTFS Київпастрансу + OpenStreetMap.
+# Раз в неделю (и вручную) пересобирает app/src/main/assets/routes.json.gz и, если что-то изменилось, собирает APK.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 2 * * 1'
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  routes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build route data
+        run: python3 tools/build_routes.py
+      - name: Commit if changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add app/src/main/assets/routes.json.gz tools/out/routes_report.txt
+          if git diff --cached --quiet; then echo "без изменений"; exit 0; fi
+          git -c user.name="route-data-bot" -c user.email="actions@github.com" commit -qm "Данные маршрутов $(date -u +%F)"
+          git push
+          gh workflow run build.yml --ref main
