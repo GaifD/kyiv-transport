@@ -289,7 +289,8 @@ def main():
             for oid, tags, ol, rel in cands:
                 mean, worst, fwd = match_score(gl, ol)
                 lr = length(ol) / max(1.0, length(gl))
-                ok = mean < 60 and worst < 150 and fwd > 0.8 and 0.7 < lr < 1.6
+                # GTFS срезает углы, поэтому p90 до ~300 м — нормально; длиннее в 1,4 раза — это кольцо «туда и обратно» одним отношением
+                ok = mean < 80 and worst < 320 and fwd > 0.85 and 0.75 < lr < 1.4
                 cand = (not ok, mean, oid, ol, worst, fwd, lr, rel)
                 if best is None or cand < best:
                     best = cand

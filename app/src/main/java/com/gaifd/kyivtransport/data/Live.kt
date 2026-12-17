@@ -36,6 +36,27 @@ data class Debug(
 )
 
 object Live {
+    /** Последняя отметка каждой машины с другим временем — чтобы посчитать среднюю скорость. */
+    private class Mark(val lat: Double, val lon: Double, val ts: Long, val speed: Float?)
+    private val marks = HashMap<String, Mark>()
+
+    private fun computeSpeeds(list: List<Vehicle>): List<Vehicle> = list.map { v ->
+        val ts = v.ts ?: return@map v
+        if (v.speedKmh != null) return@map v
+        val prev = marks[v.id]
+        if (prev == null) {
+            marks[v.id] = Mark(v.lat, v.lon, ts, null)
+            return@map v
+        }
+        if (ts == prev.ts) return@map v.copy(speedKmh = prev.speed)
+        val dt = (ts - prev.ts).toDouble()
+        val dist = Math.hypot((v.lon - prev.lon) * RouteLine.MX, (v.lat - prev.lat) * RouteLine.MY)
+        // Отметки бывают раз в минуту-две: дальше 6 минут или неправдоподобно быстро — не считаем.
+        val speed = if (dt in 5.0..360.0) (dist / dt * 3.6).toFloat().takeIf { it < 90f } else null
+        marks[v.id] = Mark(v.lat, v.lon, ts, speed)
+        v.copy(speedKmh = speed)
+    }
+
     private val _state = MutableStateFlow(LiveState())
     val state: StateFlow<LiveState> = _state
 
@@ -46,9 +67,11 @@ object Live {
         val ms = System.currentTimeMillis() - started
         r.onSuccess { res ->
             // Одна машина — одна точка: если вдруг пришли дубли, берём свежую отметку.
-            val list = res.vehicles
-                .groupBy { it.id }
-                .map { (_, v) -> v.maxBy { it.ts ?: 0L } }
+            val list = computeSpeeds(
+                res.vehicles
+                    .groupBy { it.id }
+                    .map { (_, v) -> v.maxBy { it.ts ?: 0L } }
+            )
             _state.value = LiveState(
                 vehicles = list,
                 updatedAt = System.currentTimeMillis(),
@@ -116,8 +139,8 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("layer", 0)
         set(v) = sp.edit().putInt("layer", v).apply()
 
-    /** Тема: 0 — как в системе, 1 — тёмная, 2 — светлая. */
+    /** Тема: 0 — как в системе, 1 — тёмная (по умолчанию, как в приложении для самоката), 2 — светлая. */
     var theme: Int
-        get() = sp.getInt("theme", 0)
-        set(v) = sp.edit().putInt("theme", v).apply()
+        get() = sp.getInt("theme_v2", 1)
+        set(v) = sp.edit().putInt("theme_v2", v).apply()
 }

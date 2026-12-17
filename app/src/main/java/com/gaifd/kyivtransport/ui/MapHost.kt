@@ -60,6 +60,7 @@ fun MapHost(
     light: Boolean,
     layer: MapLayer,
     vehicles: List<Vehicle>,
+    routeItems: List<RouteOverlay.Item>,
     selectedId: String?,
     onTap: (Vehicle?) -> Unit,
     onReady: (MapView) -> Unit,
@@ -87,6 +88,8 @@ fun MapHost(
             overlays.add(CopyrightOverlay(ctx))
         }
     }
+    // Порядок слоёв: линии маршрутов под машинами.
+    val routeOverlay = remember { RouteOverlay(mapView).also { mapView.overlays.add(it) } }
     val overlay = remember { VehicleOverlay(mapView) { tap(it) }.also { mapView.overlays.add(it) } }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -119,6 +122,8 @@ fun MapHost(
         update = { mv ->
             if (mv.tileProvider.tileSource.name() != layer.source.name()) mv.setTileSource(layer.source)
             mv.overlayManager.tilesOverlay.setColorFilter(if (light || !layer.recolor) null else DARK_FILTER)
+            routeOverlay.items = routeItems
+            routeOverlay.light = light
             overlay.vehicles = vehicles
             overlay.selectedId = selectedId
             overlay.accent = accent

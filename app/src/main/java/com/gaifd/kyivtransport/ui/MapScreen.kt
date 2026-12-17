@@ -90,6 +90,8 @@ import com.gaifd.kyivtransport.data.Kind
 import com.gaifd.kyivtransport.data.Live
 import com.gaifd.kyivtransport.data.Prefs
 import com.gaifd.kyivtransport.data.RouteRef
+import com.gaifd.kyivtransport.data.Routes
+import com.gaifd.kyivtransport.data.Heading
 import com.gaifd.kyivtransport.data.Vehicle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -138,6 +140,21 @@ fun MapScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
         }
     }
     val selected = all.firstOrNull { it.id == selectedId }
+
+    // Линии маршрутов и остановки (из приложения, обновляются с новой сборкой).
+    LaunchedEffect(Unit) { Routes.load(ctx) }
+    val routesReady by Routes.ready.collectAsState()
+    val heading = remember(selected, routesReady) { if (routesReady) selected?.let { Routes.headingOf(it) } else null }
+    val routeItems = remember(heading, focus, routesReady, all) {
+        when {
+            heading != null -> listOf(RouteOverlay.Item(heading.line, heading.route.kind.color, primary = true, passedPos = heading.pos))
+            focus != null && routesReady -> {
+                val r = all.firstOrNull { it.routeKey == focus }?.routeId?.let { Routes.route(it) } ?: Routes.find(focus!!)
+                r?.dirs?.map { RouteOverlay.Item(it, r.kind.color, primary = false) } ?: emptyList()
+            }
+            else -> emptyList()
+        }
+    }
 
     fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_LONG).show()
 
@@ -205,6 +222,7 @@ fun MapScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
             light = C.light,
             layer = layer,
             vehicles = visible,
+            routeItems = routeItems,
             selectedId = selectedId,
             onTap = { v -> selectedId = v?.id; focusManager.clearFocus() },
             onReady = { mapRef = it },
@@ -322,6 +340,7 @@ fun MapScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
                     Spacer(Modifier.height(10.dp))
                     VehicleCard(
                         v = v,
+                        heading = heading?.takeIf { selected?.id == v.id },
                         nowSec = nowSec,
                         fav = v.routeKey in favorites,
                         focused = focus == v.routeKey,
@@ -389,14 +408,17 @@ private fun copy(ctx: Context, text: String) {
 
 // ─────────────────────────── Элементы ───────────────────────────
 
+/** Плоская панель как в приложении для самоката: фон карточки и тонкая рамка, чтобы не терялась на карте. */
+@Composable
+private fun Modifier.panel(shape: androidx.compose.ui.graphics.Shape): Modifier =
+    this.shadow(if (C.light) 3.dp else 0.dp, shape).clip(shape).background(C.card).border(1.dp, C.line, shape)
+
 @Composable
 private fun SearchField(value: String, onChange: (String) -> Unit, onDone: () -> Unit, modifier: Modifier) {
     Row(
         modifier
-            .height(48.dp)
-            .shadow(6.dp, RoundedCornerShape(24.dp))
-            .clip(RoundedCornerShape(24.dp))
-            .background(C.card)
+            .height(50.dp)
+            .panel(RoundedCornerShape(16.dp))
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -428,10 +450,8 @@ private fun SearchField(value: String, onChange: (String) -> Unit, onDone: () ->
 private fun RoundButton(icon: ImageVector, desc: String, tint: Color = C.text, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(48.dp)
-            .shadow(6.dp, CircleShape)
-            .clip(CircleShape)
-            .background(C.card)
+            .size(50.dp)
+            .panel(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -448,14 +468,14 @@ private fun Chip(
     trailing: String? = null,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(12.dp)
     Row(
         Modifier
-            .height(32.dp)
-            .shadow(3.dp, shape)
+            .height(34.dp)
+            .shadow(if (C.light) 3.dp else 0.dp, shape)
             .clip(shape)
             .background(if (active && trailing != null) C.accentBg else C.card)
-            .then(if (active && trailing != null) Modifier.border(1.dp, C.accent, shape) else Modifier)
+            .border(1.dp, if (active && trailing != null) C.accent else C.line, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -496,13 +516,11 @@ private fun StatusPill(
         age > 45 -> C.amber to "Данные ${ago(age)} назад"
         else -> C.green to (if (shown == total) "$total на линии" else "$shown из $total на карте") + " · ${ago(age)} назад"
     }
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(12.dp)
     Row(
         Modifier
             .heightIn(min = 32.dp)
-            .shadow(3.dp, shape)
-            .clip(shape)
-            .background(C.card)
+            .panel(shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -538,6 +556,7 @@ fun RouteBadge(kind: Kind, route: String, big: Boolean = false) {
 @Composable
 private fun VehicleCard(
     v: Vehicle,
+    heading: Heading?,
     nowSec: Long,
     fav: Boolean,
     focused: Boolean,
@@ -545,24 +564,29 @@ private fun VehicleCard(
     onFocus: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(20.dp)
     Column(
         Modifier
             .fillMaxWidth()
-            .shadow(10.dp, shape)
-            .clip(shape)
-            .background(C.card)
+            .panel(RoundedCornerShape(18.dp))
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             RouteBadge(v.kind, v.route, big = true)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(v.kind.title, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    v.board?.let { "Борт $it" } ?: "Бортовой номер неизвестен",
-                    fontSize = 13.sp, color = C.muted,
+                    v.kind.title.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    color = Color(v.kind.color), letterSpacing = 0.8.sp,
                 )
+                Text(
+                    heading?.line?.head?.takeIf { it.isNotBlank() }?.let { "→ $it" }
+                        ?: heading?.route?.name?.takeIf { it.isNotBlank() }
+                        ?: "Направление неизвестно",
+                    fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                heading?.next?.let {
+                    Text("Далее: ${it.name}", fontSize = 13.sp, color = C.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             Icon(
                 Icons.Filled.Star, if (fav) "Убрать из избранного" else "В избранное",
@@ -577,16 +601,22 @@ private fun VehicleCard(
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val speed = v.speedKmh
-            Stat("Скорость", if (speed != null && speed > 0.5f) "${speed.toInt()} км/ч" else if (speed != null) "стоит" else "—", Modifier.weight(1f))
             val age = v.ageSec(nowSec)
-            Stat("Отметка", age?.let { "${ago(it)} назад" } ?: "—", Modifier.weight(1f), warn = (age ?: 0) > 180)
+            StatTile(
+                "СКОРОСТЬ", speed?.let { "${it.toInt()}" } ?: "—",
+                if (speed != null) "км/ч, средняя" else "ждём 2-ю отметку",
+                Modifier.weight(1f),
+            )
+            StatTile("БОРТ", v.board ?: "—", "номер", Modifier.weight(1f))
+            val (av, au) = agoParts(age)
+            StatTile("ОТМЕТКА", av, au, Modifier.weight(1f), warn = (age ?: 0) > 300)
         }
         Spacer(Modifier.height(12.dp))
         val shape2 = RoundedCornerShape(14.dp)
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(46.dp)
+                .height(48.dp)
                 .clip(shape2)
                 .background(if (focused) C.accentBg else C.accent)
                 .then(if (focused) Modifier.border(1.dp, C.accent, shape2) else Modifier)
@@ -594,7 +624,7 @@ private fun VehicleCard(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                if (focused) "Показать весь транспорт" else "Только маршрут ${v.route}",
+                if (focused) "Показать весь транспорт" else "Весь маршрут ${v.route}",
                 fontWeight = FontWeight.Bold, fontSize = 15.sp,
                 color = if (focused) C.accent else C.onAccent,
             )
@@ -602,19 +632,29 @@ private fun VehicleCard(
     }
 }
 
+private fun agoParts(sec: Long?): Pair<String, String> = when {
+    sec == null -> "—" to "нет времени"
+    sec < 60 -> "$sec" to "с назад"
+    sec < 3600 -> "${sec / 60}" to "мин назад"
+    else -> "${sec / 3600}" to "ч назад"
+}
+
+/** Плитка как в приложении для самоката: подпись, крупное число, единица. */
 @Composable
-private fun Stat(label: String, value: String, modifier: Modifier, warn: Boolean = false) {
+private fun StatTile(label: String, value: String, unit: String, modifier: Modifier, warn: Boolean = false) {
     Column(
         modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(if (warn) C.amberBg else C.line)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .background(if (warn) C.amberBg else C.bg)
+            .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
     ) {
-        Text(label, fontSize = 11.sp, color = C.muted)
+        Text(label, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = C.muted, letterSpacing = 0.6.sp)
+        Spacer(Modifier.height(3.dp))
         Text(
-            value, fontFamily = Chakra, fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
+            value, fontFamily = Chakra, fontWeight = FontWeight.SemiBold, fontSize = 24.sp,
             color = if (warn) C.amber else C.text, maxLines = 1,
         )
+        Text(unit, fontSize = 11.sp, color = C.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -645,7 +685,7 @@ private fun RoutesSheet(all: List<Vehicle>, favorites: Set<String>, onPick: (Str
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).clip(CircleShape).background(Color(k.color)))
                 Spacer(Modifier.width(8.dp))
-                Text(k.plural, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(k.plural.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = C.muted, letterSpacing = 0.8.sp)
                 Spacer(Modifier.width(8.dp))
                 Text("${routes.size} маршр. · ${routes.values.sum()} машин", fontSize = 12.sp, color = C.muted)
             }
@@ -686,6 +726,7 @@ private fun InfoDialog(
     val lines = buildList {
         add("Версия" to BuildConfig.VERSION_NAME)
         add("Источник" to Feed.SOURCE)
+        add("Маршруты" to (Routes.version.takeIf { it.isNotBlank() }?.let { "данные от ${it.take(4)}-${it.drop(4).take(2)}-${it.drop(6)}" } ?: "загружаются"))
         add("Обновление" to "каждые ${MainActivity.REFRESH_MS / 1000} с, пока приложение открыто")
         if (debug == null) {
             add("Статус" to "ещё не запрашивали")
@@ -745,7 +786,7 @@ private fun InfoDialog(
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "Данные: портал открытых данных Киева (data.kyivcity.gov.ua), КП «Київпастранс». Карта © участники OpenStreetMap или © Google.",
+                    "Данные: портал открытых данных Киева (data.kyivcity.gov.ua), КП «Київпастранс». Линии маршрутов и остановки — © участники OpenStreetMap (ODbL), где их нет — по данным города. Карта © OpenStreetMap или © Google.",
                     fontSize = 11.sp, color = C.faint,
                 )
             }

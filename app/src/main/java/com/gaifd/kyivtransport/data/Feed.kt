@@ -106,7 +106,8 @@ object Feed {
             lat = lat,
             lon = lon,
             bearing = bearing?.toFloat()?.takeIf { it.isFinite() && it != 0f },
-            speedKmh = speedMs?.let { (it * 3.6).toFloat() }?.takeIf { it.isFinite() && it >= 0f },
+            // Сервер Київпастрансу всегда шлёт 0 — такую скорость не показываем, считаем сами по перемещению.
+            speedKmh = speedMs?.let { (it * 3.6).toFloat() }?.takeIf { it.isFinite() && it > 0.5f },
             ts = normTs(ts),
         )
     }

@@ -48,7 +48,7 @@ class VehicleOverlay(mapView: MapView, private val onTap: (Vehicle?) -> Unit) : 
         if (shadow) return
         val proj = mapView.projection
         val zoom = mapView.zoomLevelDouble
-        val big = zoom >= 13.5
+        val big = zoom >= 13.0
         val nowSec = System.currentTimeMillis() / 1000
         val w = c.width
         val h = c.height
@@ -67,65 +67,57 @@ class VehicleOverlay(mapView: MapView, private val onTap: (Vehicle?) -> Unit) : 
             val y = pt.y.toFloat()
             if (x < -margin || y < -margin || x > w + margin || y > h + margin) continue
             val age = v.ageSec(nowSec)
-            val stale = age != null && age > 180
-            val alpha = if (stale) 110 else 255
+            val alpha = if (age != null && age > 300) 120 else 255
             val sel = v.id == selectedId
-            if (big || sel) drawPill(c, v, x, y, alpha, sel) else drawDot(c, v, x, y, alpha)
+            val r = when {
+                sel -> 15f
+                big -> 12f
+                else -> 5.5f
+            } * dens
+            drawMarker(c, v, x, y, r, alpha, sel, label = big || sel)
             hitX[n] = x; hitY[n] = y; n++
             drawn.add(v)
         }
         hitV = drawn
     }
 
-    private fun drawDot(c: Canvas, v: Vehicle, x: Float, y: Float, alpha: Int) {
-        val r = 4.5f * dens
-        fill.color = v.kind.color; fill.alpha = alpha
-        c.drawCircle(x, y, r, fill)
-        stroke.color = if (light) 0xFFFFFFFF.toInt() else 0xFF0A0E11.toInt()
-        stroke.alpha = alpha
-        stroke.strokeWidth = 1.5f * dens
-        c.drawCircle(x, y, r, stroke)
-    }
-
-    private fun drawPill(c: Canvas, v: Vehicle, x: Float, y: Float, alpha: Int, sel: Boolean) {
-        text.textSize = 11.5f * dens
-        val label = v.route
-        val tw = text.measureText(label)
-        val hh = 10f * dens
-        val half = maxOf(hh, tw / 2 + 6f * dens)
-
-        // Стрелка направления — маленький треугольник за таблеткой.
+    /** Круг цвета вида транспорта, номер маршрута внутри и «носик» по курсу движения. */
+    private fun drawMarker(c: Canvas, v: Vehicle, x: Float, y: Float, r: Float, alpha: Int, sel: Boolean, label: Boolean) {
+        val edge = if (light) 0xFFFFFFFF.toInt() else 0xFF0A0E11.toInt()
         val b = v.bearing
         if (b != null) {
             c.save()
             c.rotate(b, x, y)
             arrow.reset()
-            val tip = maxOf(hh, half) + 7f * dens
+            val tip = r + (if (label) 7f else 4.5f) * dens
+            val half = r * 0.62f
             arrow.moveTo(x, y - tip)
-            arrow.lineTo(x - 5.5f * dens, y - tip + 8f * dens)
-            arrow.lineTo(x + 5.5f * dens, y - tip + 8f * dens)
+            arrow.lineTo(x - half, y - r * 0.55f)
+            arrow.lineTo(x + half, y - r * 0.55f)
             arrow.close()
-            fill.color = v.kind.color; fill.alpha = alpha
+            stroke.color = edge; stroke.alpha = alpha; stroke.strokeWidth = 3f * dens
+            stroke.strokeJoin = Paint.Join.ROUND
+            c.drawPath(arrow, stroke)
+            fill.color = if (sel) accent else v.kind.color; fill.alpha = alpha
             c.drawPath(arrow, fill)
             c.restore()
         }
-
-        rect.set(x - half, y - hh, x + half, y + hh)
         if (sel) {
             fill.color = accent; fill.alpha = 255
-            val pad = 3.5f * dens
-            c.drawRoundRect(rect.left - pad, rect.top - pad, rect.right + pad, rect.bottom + pad, hh + pad, hh + pad, fill)
+            c.drawCircle(x, y, r + 3.5f * dens, fill)
         }
         fill.color = v.kind.color; fill.alpha = alpha
-        c.drawRoundRect(rect, hh, hh, fill)
-        stroke.color = if (light) 0xFFFFFFFF.toInt() else 0xFF0A0E11.toInt()
-        stroke.alpha = alpha
-        stroke.strokeWidth = 1.5f * dens
-        c.drawRoundRect(rect, hh, hh, stroke)
-
-        text.color = 0xFF0A0E11.toInt(); text.alpha = alpha
-        val ty = y - (text.descent() + text.ascent()) / 2
-        c.drawText(label, x, ty, text)
+        c.drawCircle(x, y, r, fill)
+        stroke.color = edge; stroke.alpha = alpha
+        stroke.strokeWidth = (if (label) 2f else 1.5f) * dens
+        c.drawCircle(x, y, r, stroke)
+        if (label) {
+            val t = v.route
+            text.textSize = (if (t.length >= 3) 10.5f else 12.5f) * dens * (r / (12f * dens)).coerceAtMost(1.2f)
+            text.color = 0xFFFFFFFF.toInt(); text.alpha = alpha
+            val ty = y - (text.descent() + text.ascent()) / 2
+            c.drawText(t, x, ty, text)
+        }
     }
 
     override fun onSingleTapConfirmed(e: MotionEvent, mapView: MapView): Boolean {
