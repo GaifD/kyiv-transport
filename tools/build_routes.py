@@ -23,7 +23,8 @@ import urllib.request
 import zipfile
 
 GTFS_URL = "http://193.23.225.211:8002/export-gtfs-static"
-OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
+OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter",
+            "https://overpass.private.coffee/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
 KYIV_AREA = 3600421866  # relation 421866 «Київ»
 OUT = "app/src/main/assets/routes.json.gz"
 REPORT_DIR = "tools/out"
@@ -136,7 +137,7 @@ node(r.r);
 out;"""
     last = None
     for url in OVERPASS:
-        for attempt in range(2):
+        for attempt in range(3):
             try:
                 t = time.time()
                 raw = http(url, data=urllib.parse.urlencode({"data": q}).encode(), timeout=260)
@@ -248,6 +249,10 @@ def main():
         by_dir[(t["route_id"], t["direction_id"])].append(t)
 
     osm, osm_nodes = load_osm()
+    if not osm:
+        # Без OSM линии были бы грубыми — оставляем прошлые данные, попробуем в следующий раз.
+        log("OSM не загрузился — данные не меняем")
+        sys.exit(1)
     osm_by = collections.defaultdict(list)  # (kind, ref) -> relations with line
     for rel in osm:
         tags = rel.get("tags", {})
