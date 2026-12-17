@@ -1,0 +1,22 @@
+name: Probe city API
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: pip install gtfs-realtime-bindings
+      - run: python3 tools/probe.py || true
+      - name: Save report to branch probe-results
+        run: |
+          cd probe
+          git init -q -b probe-results
+          git -c user.name=probe -c user.email=probe@example.com add -A
+          git -c user.name=probe -c user.email=probe@example.com commit -qm "probe $(date -u +%FT%TZ)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" probe-results
