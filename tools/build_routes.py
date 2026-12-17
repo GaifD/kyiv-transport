@@ -131,7 +131,7 @@ def load_osm():
     q = f"""[out:json][timeout:200];
 area({KYIV_AREA})->.k;
 relation["type"="route"]["route"~"^(tram|trolleybus|bus)$"](area.k)->.r;
-.r out geom tags;
+.r out geom;
 node(r.r);
 out;"""
     last = None
@@ -260,6 +260,7 @@ def main():
             line = simplify(line, 4.0)
             osm_by[(kind, ref)].append((rel["id"], tags, line, rel))
 
+    log("OSM по видам:", collections.Counter(k for k, _ in osm_by), "всего с линией:", sum(len(v) for v in osm_by.values()))
     out_routes = {}
     all_stops = {}  # (имя, lat, lon) -> номер
     stats = collections.Counter()
