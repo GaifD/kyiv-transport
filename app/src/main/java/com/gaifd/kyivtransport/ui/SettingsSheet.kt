@@ -26,14 +26,15 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.gaifd.kyivtransport.BuildConfig
 import com.gaifd.kyivtransport.data.Debug
 import com.gaifd.kyivtransport.data.Feed
 import com.gaifd.kyivtransport.data.Kind
 import com.gaifd.kyivtransport.data.Network
+import com.gaifd.kyivtransport.data.UpdateState
 
 @Composable
 fun SettingsContent(
+    update: UpdateState,
     theme: Int, onTheme: (Int) -> Unit,
     layer: MapLayer, onLayer: (MapLayer) -> Unit,
     net: Network?, debug: Debug?, nowSec: Long,
@@ -46,9 +47,10 @@ fun SettingsContent(
         SectionTitle("Карта")
         Segments(MapLayer.entries.map { it.title }, layer.ordinal, Modifier.padding(horizontal = 16.dp)) { onLayer(MapLayer.of(it)) }
         SectionTitle("О приложении")
+        UpdateRow(update)
         val date = net?.version?.takeIf { it.length == 8 }?.let { "${it.drop(6)}.${it.substring(4, 6)}.${it.take(4)}" }
         Note(
-            "Версия ${BuildConfig.VERSION_NAME}" + (date?.let { ", маршруты от $it" } ?: "") + ".\n" +
+            (date?.let { "Маршруты от $it.\n" } ?: "") +
                 "Машины — портал открытых данных Киева (data.kyivcity.gov.ua), КП «Київпастранс». " +
                 "Линии и остановки — © участники OpenStreetMap (ODbL) и данные города. " +
                 "Время прибытия приложение считает само.",

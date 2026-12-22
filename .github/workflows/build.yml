@@ -5,6 +5,12 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+# Две сборки сразу не должны выкладывать одну версию.
+concurrency: build-${{ github.ref }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -32,14 +38,24 @@ jobs:
           enc() { python3 -c 'import sys; s=sys.stdin.read()[-15000:]; print(s.replace("%","%25").replace("\r","").replace("\n","%0A"))'; }
           echo "::error title=errors::$(printf '%s' "$ERR" | enc)"
 
-      - name: Rename APK
-        run: |
-          VER=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
-          cp app/build/outputs/apk/release/app-release.apk kyiv-transport-v$VER.apk
+      - name: Prepare release files
+        id: rel
+        run: echo "ver=$(python3 tools/release.py app/build/outputs/apk/release/app-release.apk release)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
           name: kyiv-transport-apk
-          path: kyiv-transport-v*.apk
+          path: release/kyiv-transport-v*.apk
           retention-days: 30
           if-no-files-found: error
+
+      # Новая версия (versionName ещё не выкладывали) — в Releases: оттуда приложение обновляется само.
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ steps.rel.outputs.ver }}
+        run: |
+          if gh release view "v$VER" >/dev/null 2>&1; then echo "v$VER уже выложена"; exit 0; fi
+          gh release create "v$VER" "release/kyiv-transport-v$VER.apk" release/update.json \
+            --target "$GITHUB_SHA" --title "$VER" --notes-file release/notes.md --latest

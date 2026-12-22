@@ -36,6 +36,11 @@ class Prefs(ctx: Context) {
         get() = sp.getString("routes_etag", "")!!
         set(v) = sp.edit().putString("routes_etag", v).apply()
 
+    /** Эту версию просили не предлагать на карте (в настройках она остаётся). */
+    var skippedVersion: Int
+        get() = sp.getInt("skipped_version", 0)
+        set(v) = sp.edit().putInt("skipped_version", v).apply()
+
     var lat: Double
         get() = sp.getFloat("lat", 50.4501f).toDouble()
         set(v) = sp.edit().putFloat("lat", v.toFloat()).apply()

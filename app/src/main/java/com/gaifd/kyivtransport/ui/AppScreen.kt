@@ -74,12 +74,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.gaifd.kyivtransport.data.Arrivals
 import com.gaifd.kyivtransport.data.Kind
 import com.gaifd.kyivtransport.data.Live
 import com.gaifd.kyivtransport.data.Prefs
 import com.gaifd.kyivtransport.data.Routes
 import com.gaifd.kyivtransport.data.Stop
+import com.gaifd.kyivtransport.data.Updater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -105,6 +107,12 @@ fun AppScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
     val density = LocalDensity.current
     val live by Live.state.collectAsState()
     val net by Routes.network.collectAsState()
+    val update by Updater.state.collectAsState()
+    var skipped by remember { mutableIntStateOf(prefs.skippedVersion) }
+    LifecycleStartEffect(Unit) {
+        Updater.check(ctx.applicationContext, manual = false)
+        onStopOrDispose { }
+    }
     LaunchedEffect(Unit) { Routes.load(ctx); Routes.update(ctx.applicationContext, prefs) }
 
     var favRoutes by remember { mutableStateOf(prefs.favorites) }
@@ -342,6 +350,10 @@ fun AppScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
                             fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = C.warn, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    if (panel == Panel.Home && update.release().let { it != null && it.code != skipped }) {
+                        Spacer(Modifier.height(8.dp))
+                        UpdateCard(update) { update.release()?.let { skipped = it.code; prefs.skippedVersion = it.code } }
+                    }
                     if (panel == Panel.Home) KindFilter(live.vehicles.groupingBy { it.kind }.eachCount(), hidden,
                         mine = onlyMine && favRoutes.isNotEmpty(),
                         onMine = {
@@ -382,7 +394,7 @@ fun AppScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
         containerColor = C.surface,
     ) {
         SettingsContent(
-            theme, onTheme, layer, { layer = it; prefs.layer = it.ordinal }, net, live.debug, nowSec,
+            update, theme, onTheme, layer, { layer = it; prefs.layer = it.ordinal }, net, live.debug, nowSec,
             onRefresh = { scope.launch { Live.refresh() } },
             onCopy = {
                 (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("debug", it))

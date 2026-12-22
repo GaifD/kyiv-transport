@@ -14,7 +14,10 @@ import androidx.compose.ui.test.performTextInput
 import com.gaifd.kyivtransport.data.Live
 import com.gaifd.kyivtransport.data.LiveState
 import com.gaifd.kyivtransport.data.Prefs
+import com.gaifd.kyivtransport.data.Release
 import com.gaifd.kyivtransport.data.Routes
+import com.gaifd.kyivtransport.data.UpdateState
+import com.gaifd.kyivtransport.data.Updater
 import com.gaifd.kyivtransport.ui.AppScreen
 import com.gaifd.kyivtransport.ui.KyivTheme
 import org.junit.Assert.assertEquals
@@ -89,6 +92,20 @@ class ScreenTest {
         rule.onNodeWithText("Мои").performClick()
         rule.waitForIdle()
         assertFalse(Prefs(rule.activity).onlyMine)
+    }
+
+    @Test fun update() {
+        val r = Release(999, "9.9.0", "- Уведомления о прибытии\n- Мелкие исправления", 1000, "0".repeat(64))
+        Updater.show(UpdateState.Available(r))
+        start(true, full())
+        shot("14-update")
+        Updater.show(UpdateState.Loading(r, 42))
+        shot("15-loading")
+        rule.onNodeWithText("42 %").assertExists()
+        rule.onNodeWithContentDescription("Настройки").performClick()
+        rule.onNodeWithText("Вышла 9.9.0").assertExists()
+        assertEquals(0, Prefs(rule.activity).skippedVersion)
+        Updater.show(UpdateState.Latest)
     }
 
     @Test fun dark() {
