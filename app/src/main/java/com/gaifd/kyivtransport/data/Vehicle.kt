@@ -2,10 +2,10 @@ package com.gaifd.kyivtransport.data
 
 /** Вид транспорта. В данных КП «Київпастранс» первая цифра кода: 1 — трамвай, 2 — троллейбус, 3 — автобус. */
 enum class Kind(val code: Int, val title: String, val plural: String, val color: Int) {
-    TRAM(1, "Трамвай", "Трамваи", 0xFFF2685E.toInt()),
-    TROLLEY(2, "Троллейбус", "Троллейбусы", 0xFF4C9AFF.toInt()),
-    BUS(3, "Автобус", "Автобусы", 0xFF3FD07A.toInt()),
-    OTHER(0, "Транспорт", "Другое", 0xFF8C9DA6.toInt());
+    TRAM(1, "Трамвай", "Трамваи", 0xFFD93A40.toInt()),
+    TROLLEY(2, "Троллейбус", "Троллейбусы", 0xFF2468E5.toInt()),
+    BUS(3, "Автобус", "Автобусы", 0xFF0B7F5C.toInt()),
+    OTHER(0, "Транспорт", "Другой транспорт", 0xFF66707A.toInt());
 
     companion object {
         fun fromCode(s: String?): Kind = when (s?.trim()?.firstOrNull()) {

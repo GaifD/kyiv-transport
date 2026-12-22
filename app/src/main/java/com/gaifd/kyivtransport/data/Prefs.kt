@@ -1,0 +1,46 @@
+package com.gaifd.kyivtransport.data
+
+import android.content.Context
+
+/** Настройки и избранное. */
+class Prefs(ctx: Context) {
+    private val sp = ctx.getSharedPreferences("prefs", Context.MODE_PRIVATE)
+
+    private fun set(key: String) = sp.getStringSet(key, emptySet())!!.toSet()
+
+    /** Избранные маршруты: ключи «вид:номер». */
+    var favorites: Set<String>
+        get() = set("fav")
+        set(v) = sp.edit().putStringSet("fav", v).apply()
+
+    /** Избранные остановки: ключи Stop.key. */
+    var favoriteStops: Set<String>
+        get() = set("fav_stops")
+        set(v) = sp.edit().putStringSet("fav_stops", v).apply()
+
+    var hiddenKinds: Set<String>
+        get() = set("hidden_kinds")
+        set(v) = sp.edit().putStringSet("hidden_kinds", v).apply()
+
+    var lat: Double
+        get() = sp.getFloat("lat", 50.4501f).toDouble()
+        set(v) = sp.edit().putFloat("lat", v.toFloat()).apply()
+
+    var lon: Double
+        get() = sp.getFloat("lon", 30.5234f).toDouble()
+        set(v) = sp.edit().putFloat("lon", v.toFloat()).apply()
+
+    var zoom: Double
+        get() = sp.getFloat("zoom", 15.5f).toDouble()
+        set(v) = sp.edit().putFloat("zoom", v.toFloat()).apply()
+
+    /** Подложка карты (номер в MapLayer). */
+    var layer: Int
+        get() = sp.getInt("layer", 0)
+        set(v) = sp.edit().putInt("layer", v).apply()
+
+    /** Тема: 0 — как в системе, 1 — тёмная, 2 — светлая. */
+    var theme: Int
+        get() = sp.getInt("theme_v2", 0)
+        set(v) = sp.edit().putInt("theme_v2", v).apply()
+}

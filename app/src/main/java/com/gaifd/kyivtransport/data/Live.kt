@@ -36,25 +36,39 @@ data class Debug(
 )
 
 object Live {
-    /** Последняя отметка каждой машины с другим временем — чтобы посчитать среднюю скорость. */
-    private class Mark(val lat: Double, val lon: Double, val ts: Long, val speed: Float?)
-    private val marks = HashMap<String, Mark>()
+    /** Последняя отметка каждой машины: по двум подряд считаем среднюю скорость и курс, если сервер его не прислал. */
+    private class Mark(val lat: Double, val lon: Double, val ts: Long, val speed: Float?, val course: Float?)
+    private var marks = HashMap<String, Mark>()
 
-    private fun computeSpeeds(list: List<Vehicle>): List<Vehicle> = list.map { v ->
-        val ts = v.ts ?: return@map v
-        if (v.speedKmh != null) return@map v
-        val prev = marks[v.id]
-        if (prev == null) {
-            marks[v.id] = Mark(v.lat, v.lon, ts, null)
-            return@map v
+    internal fun track(list: List<Vehicle>): List<Vehicle> {
+        val next = HashMap<String, Mark>(list.size * 2)
+        val out = list.map { v ->
+            val prev = marks[v.id]
+            val ts = v.ts
+            if (ts == null) {
+                prev?.let { next[v.id] = it }
+                return@map v
+            }
+            val mark = when {
+                prev == null -> Mark(v.lat, v.lon, ts, null, null)
+                ts <= prev.ts -> prev
+                else -> {
+                    val dt = (ts - prev.ts).toDouble()
+                    val dx = (v.lon - prev.lon) * RouteLine.MX
+                    val dy = (v.lat - prev.lat) * RouteLine.MY
+                    val dist = Math.hypot(dx, dy)
+                    // Отметки бывают раз в минуту-две: дальше 6 минут или неправдоподобно быстро — не считаем.
+                    val speed = if (dt in 5.0..360.0) (dist / dt * 3.6).toFloat().takeIf { it < 90f } else null
+                    val course = if (dist > 40 && speed != null) ((Math.toDegrees(Math.atan2(dx, dy)) + 360) % 360).toFloat()
+                    else prev.course
+                    Mark(v.lat, v.lon, ts, speed, course)
+                }
+            }
+            next[v.id] = mark
+            v.copy(speedKmh = v.speedKmh ?: mark.speed, bearing = v.bearing ?: mark.course)
         }
-        if (ts == prev.ts) return@map v.copy(speedKmh = prev.speed)
-        val dt = (ts - prev.ts).toDouble()
-        val dist = Math.hypot((v.lon - prev.lon) * RouteLine.MX, (v.lat - prev.lat) * RouteLine.MY)
-        // Отметки бывают раз в минуту-две: дальше 6 минут или неправдоподобно быстро — не считаем.
-        val speed = if (dt in 5.0..360.0) (dist / dt * 3.6).toFloat().takeIf { it < 90f } else null
-        marks[v.id] = Mark(v.lat, v.lon, ts, speed)
-        v.copy(speedKmh = speed)
+        marks = next
+        return out
     }
 
     private val _state = MutableStateFlow(LiveState())
@@ -67,7 +81,7 @@ object Live {
         val ms = System.currentTimeMillis() - started
         r.onSuccess { res ->
             // Одна машина — одна точка: если вдруг пришли дубли, берём свежую отметку.
-            val list = computeSpeeds(
+            val list = track(
                 res.vehicles
                     .groupBy { it.id }
                     .map { (_, v) -> v.maxBy { it.ts ?: 0L } }
@@ -110,37 +124,3 @@ object Live {
     }
 }
 
-/** Настройки и избранное. */
-class Prefs(ctx: Context) {
-    private val sp = ctx.getSharedPreferences("prefs", Context.MODE_PRIVATE)
-
-    var favorites: Set<String>
-        get() = sp.getStringSet("fav", emptySet())!!.toSet()
-        set(v) = sp.edit().putStringSet("fav", v).apply()
-
-    var hiddenKinds: Set<String>
-        get() = sp.getStringSet("hidden_kinds", emptySet())!!.toSet()
-        set(v) = sp.edit().putStringSet("hidden_kinds", v).apply()
-
-    var lat: Double
-        get() = sp.getFloat("lat", 50.4501f).toDouble()
-        set(v) = sp.edit().putFloat("lat", v.toFloat()).apply()
-
-    var lon: Double
-        get() = sp.getFloat("lon", 30.5234f).toDouble()
-        set(v) = sp.edit().putFloat("lon", v.toFloat()).apply()
-
-    var zoom: Double
-        get() = sp.getFloat("zoom", 12f).toDouble()
-        set(v) = sp.edit().putFloat("zoom", v.toFloat()).apply()
-
-    /** Подложка карты (номер в MapLayer). */
-    var layer: Int
-        get() = sp.getInt("layer", 0)
-        set(v) = sp.edit().putInt("layer", v).apply()
-
-    /** Тема: 0 — как в системе, 1 — тёмная (по умолчанию, как в приложении для самоката), 2 — светлая. */
-    var theme: Int
-        get() = sp.getInt("theme_v2", 1)
-        set(v) = sp.edit().putInt("theme_v2", v).apply()
-}

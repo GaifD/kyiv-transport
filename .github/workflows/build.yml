@@ -20,17 +20,6 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Fonts
-        run: |
-          mkdir -p app/src/main/res/font
-          for w in Medium SemiBold Bold; do
-            lw=$(echo $w | tr 'A-Z' 'a-z')
-            curl -fsSL -o app/src/main/res/font/chakra_$lw.ttf \
-              https://raw.githubusercontent.com/google/fonts/main/ofl/chakrapetch/ChakraPetch-$w.ttf
-          done
-          curl -fsSL -o app/src/main/res/font/manrope.ttf \
-            "https://raw.githubusercontent.com/google/fonts/main/ofl/manrope/Manrope%5Bwght%5D.ttf"
-
       - name: Build APK
         run: |
           set -o pipefail

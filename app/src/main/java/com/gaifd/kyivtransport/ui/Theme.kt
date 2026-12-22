@@ -18,129 +18,86 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import com.gaifd.kyivtransport.R
 
-/** Палитра — как в приложении для самоката: тёмная по умолчанию, бирюзовый акцент. */
+/**
+ * Интерфейс нейтральный, цвет несёт смысл: красный — трамвай, синий — троллейбус, зелёный — автобус,
+ * жёлтый (как киевские трамваи) — то, что выбрано или в избранном.
+ */
 @Immutable
 data class Palette(
     val light: Boolean,
-    val bg: Color,
-    val bar: Color,
-    val card: Color,
+    /** Фон панелей. */
+    val surface: Color,
+    /** Поля, плитки и кнопки на панели. */
+    val sunken: Color,
     val line: Color,
-    val border: Color,
     val text: Color,
     val muted: Color,
-    val soft: Color,
-    val faint: Color,
-    val accent: Color,
-    val accentBg: Color,
-    val onAccent: Color,
-    val amber: Color,
-    val amberBg: Color,
-    val red: Color,
-    val green: Color,
-)
-
-val DarkPalette = Palette(
-    light = false,
-    bg = Color(0xFF0A0E11),
-    bar = Color(0xFF0D1215),
-    card = Color(0xFF12181C),
-    line = Color(0xFF1A242B),
-    border = Color(0xFF24303A),
-    text = Color(0xFFE9F2F3),
-    muted = Color(0xFF8C9DA6),
-    soft = Color(0xFFB9C7CD),
-    faint = Color(0xFF6F8089),
-    accent = Color(0xFF2DE1D3),
-    accentBg = Color(0xFF0F2B2A),
-    onAccent = Color(0xFF0A0E11),
-    amber = Color(0xFFFFB54A),
-    amberBg = Color(0xFF2B2213),
-    red = Color(0xFFF87171),
-    green = Color(0xFF4ADE80),
+    /** Главная кнопка. */
+    val ink: Color,
+    val onInk: Color,
+    /** Звезда и выбранное. */
+    val sun: Color,
+    /** «Скоро» и «данные свежие». */
+    val live: Color,
+    val warn: Color,
+    val warnBg: Color,
 )
 
 val LightPalette = Palette(
     light = true,
-    bg = Color(0xFFF2F5F6),
-    bar = Color(0xFFFFFFFF),
-    card = Color(0xFFFFFFFF),
-    line = Color(0xFFE2E8EB),
-    border = Color(0xFFCDD6DB),
-    text = Color(0xFF0E1417),
-    muted = Color(0xFF55656E),
-    soft = Color(0xFF34434B),
-    faint = Color(0xFF7E8D95),
-    accent = Color(0xFF00897F),
-    accentBg = Color(0xFFD7F2EF),
-    onAccent = Color(0xFFFFFFFF),
-    amber = Color(0xFFA35F00),
-    amberBg = Color(0xFFFFEFD6),
-    red = Color(0xFFC62828),
-    green = Color(0xFF1B8A4B),
+    surface = Color(0xFFFFFFFF),
+    sunken = Color(0xFFF1F3F6),
+    line = Color(0xFFE3E7EC),
+    text = Color(0xFF141A24),
+    muted = Color(0xFF5B6675),
+    ink = Color(0xFF141A24),
+    onInk = Color(0xFFFFFFFF),
+    sun = Color(0xFFF2A900),
+    live = Color(0xFF0B7F5C),
+    warn = Color(0xFF8F4E00),
+    warnBg = Color(0xFFFFF0D9),
 )
 
-val LocalPalette = staticCompositionLocalOf { DarkPalette }
-
-object C {
-    val light: Boolean @Composable @ReadOnlyComposable get() = LocalPalette.current.light
-    val bg: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.bg
-    val bar: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.bar
-    val card: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.card
-    val line: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.line
-    val border: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.border
-    val text: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.text
-    val muted: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.muted
-    val soft: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.soft
-    val faint: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.faint
-    val accent: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.accent
-    val accentBg: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.accentBg
-    val onAccent: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.onAccent
-    val amber: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.amber
-    val amberBg: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.amberBg
-    val red: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.red
-    val green: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.green
-}
-
-val Chakra = FontFamily(
-    Font(R.font.chakra_medium, FontWeight.Medium),
-    Font(R.font.chakra_semibold, FontWeight.SemiBold),
-    Font(R.font.chakra_bold, FontWeight.Bold),
+val DarkPalette = Palette(
+    light = false,
+    surface = Color(0xFF161B24),
+    sunken = Color(0xFF222936),
+    line = Color(0xFF2C3442),
+    text = Color(0xFFF0F3F8),
+    muted = Color(0xFF9CA8B8),
+    ink = Color(0xFFF0F3F8),
+    onInk = Color(0xFF161B24),
+    sun = Color(0xFFFFC933),
+    live = Color(0xFF4FD1A1),
+    warn = Color(0xFFFFC27A),
+    warnBg = Color(0xFF3A2C18),
 )
+
+val LocalPalette = staticCompositionLocalOf { LightPalette }
+
+val C: Palette @Composable @ReadOnlyComposable get() = LocalPalette.current
 
 @OptIn(ExperimentalTextApi::class)
 val Manrope = FontFamily(
-    listOf(400, 500, 600, 700).map { w ->
-        Font(
-            R.font.manrope,
-            weight = FontWeight(w),
-            variationSettings = FontVariation.Settings(FontVariation.weight(w)),
-        )
+    listOf(400, 500, 600, 700, 800).map { w ->
+        Font(R.font.manrope, weight = FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
     }
 )
 
 @Composable
 fun KyivTheme(light: Boolean, content: @Composable () -> Unit) {
     val p = if (light) LightPalette else DarkPalette
-    val scheme = if (light) {
-        lightColorScheme(
-            primary = p.accent, onPrimary = p.onAccent, background = p.bg, onBackground = p.text,
-            surface = p.bar, onSurface = p.text, surfaceVariant = p.bar, onSurfaceVariant = p.muted, outline = p.border,
-            surfaceContainerLow = p.bar, surfaceContainer = p.bar, surfaceContainerHigh = p.bar,
-        )
-    } else {
-        darkColorScheme(
-            primary = p.accent, onPrimary = p.onAccent, background = p.bg, onBackground = p.text,
-            surface = p.bar, onSurface = p.text, surfaceVariant = p.bar, onSurfaceVariant = p.muted, outline = p.border,
-            surfaceContainerLow = p.bar, surfaceContainer = p.bar, surfaceContainerHigh = p.bar,
-        )
-    }
+    val base = if (light) lightColorScheme() else darkColorScheme()
+    val scheme = base.copy(
+        primary = p.ink, onPrimary = p.onInk, background = p.surface, onBackground = p.text,
+        surface = p.surface, onSurface = p.text, surfaceVariant = p.sunken, onSurfaceVariant = p.muted, outline = p.line,
+        surfaceContainerLow = p.surface, surfaceContainer = p.surface, surfaceContainerHigh = p.surface,
+    )
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(
             LocalPalette provides p,
             LocalTextStyle provides TextStyle(fontFamily = Manrope, color = p.text),
-        ) {
-            content()
-        }
+            content = content,
+        )
     }
 }

@@ -16,6 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Check matching
+        run: python3 tools/test_refine.py
       - name: Build route data
         run: python3 tools/build_routes.py
       - name: Commit if changed
@@ -26,4 +28,4 @@ jobs:
           if git diff --cached --quiet; then echo "без изменений"; exit 0; fi
           git -c user.name="route-data-bot" -c user.email="actions@github.com" commit -qm "Данные маршрутов $(date -u +%F)"
           git push
-          gh workflow run build.yml --ref main
+          gh workflow run build.yml --ref "$GITHUB_REF_NAME"

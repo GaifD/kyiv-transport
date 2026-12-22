@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             KyivTheme(light) {
-                MapScreen(prefs, theme = theme, onTheme = { theme = it; prefs.theme = it })
+                AppScreen(prefs, theme = theme, onTheme = { theme = it; prefs.theme = it })
             }
         }
 

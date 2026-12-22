@@ -5,10 +5,8 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Point
 import android.graphics.RectF
-import android.graphics.Typeface
+import android.os.SystemClock
 import android.view.MotionEvent
-import androidx.core.content.res.ResourcesCompat
-import com.gaifd.kyivtransport.R
 import com.gaifd.kyivtransport.data.Vehicle
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
@@ -16,124 +14,146 @@ import org.osmdroid.views.overlay.Overlay
 
 /**
  * Все машины одним слоем: рисуем прямо на холсте карты — сотни маркеров-объектов тормозили бы.
- * Издалека — цветные точки, ближе — «таблетки» с номером маршрута и стрелкой направления.
+ * Издалека — цветные точки, ближе — «таблетки» с номером маршрута и носиком по курсу.
+ * Когда приходят новые координаты, машина плавно переезжает, а не прыгает.
  */
-class VehicleOverlay(mapView: MapView, private val onTap: (Vehicle?) -> Unit) : Overlay() {
-    var vehicles: List<Vehicle> = emptyList()
-    var selectedId: String? = null
-    var accent: Int = 0xFF2DE1D3.toInt()
-    var light: Boolean = false
+class VehicleOverlay(private val mapView: MapView, private val onTap: (Vehicle) -> Unit) : Overlay() {
+    private class Move(val fromLat: Double, val fromLon: Double, val start: Long)
 
+    var vehicles: List<Vehicle> = emptyList()
+        set(value) {
+            if (value === field) return
+            val now = SystemClock.uptimeMillis()
+            val old = field.associateBy { it.id }
+            val next = HashMap<String, Move>()
+            for (v in value) {
+                val o = old[v.id] ?: continue
+                if (o.lat != v.lat || o.lon != v.lon) {
+                    val (la, lo) = place(o, now)
+                    next[v.id] = Move(la, lo, now)
+                } else moves[v.id]?.let { next[v.id] = it }
+            }
+            moves = next
+            field = value
+        }
+    var selectedId: String? = null
+    var light = true
+
+    private var moves: Map<String, Move> = emptyMap()
     private val dens = mapView.context.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        typeface = try {
-            ResourcesCompat.getFont(mapView.context, R.font.chakra_bold)
-        } catch (_: Exception) {
-            null
-        } ?: Typeface.DEFAULT_BOLD
-    }
+    private val text = mapPaint(mapView.context, 800).apply { textAlign = Paint.Align.CENTER }
     private val pt = Point()
+    private val geo = GeoPoint(0.0, 0.0)
     private val rect = RectF()
-    private val arrow = Path()
+    private val nose = Path()
 
     // Где что нарисовали — чтобы понять, по какой машине нажали.
-    private var hitX = FloatArray(0)
-    private var hitY = FloatArray(0)
-    private var hitV: List<Vehicle> = emptyList()
+    private val hits = ArrayList<Vehicle>()
+    private var hitX = FloatArray(256)
+    private var hitY = FloatArray(256)
+
+    private fun place(v: Vehicle, now: Long): Pair<Double, Double> {
+        val m = moves[v.id] ?: return v.lat to v.lon
+        val t = ((now - m.start) / MOVE_MS).coerceIn(0f, 1f)
+        val k = 1 - (1 - t) * (1 - t) * (1 - t)
+        return (m.fromLat + (v.lat - m.fromLat) * k) to (m.fromLon + (v.lon - m.fromLon) * k)
+    }
 
     override fun draw(c: Canvas, mapView: MapView, shadow: Boolean) {
         if (shadow) return
         val proj = mapView.projection
         val zoom = mapView.zoomLevelDouble
-        val big = zoom >= 13.0
         val nowSec = System.currentTimeMillis() / 1000
-        val w = c.width
-        val h = c.height
-        val list = vehicles
-        // Выбранную рисуем последней — поверх остальных.
-        val ordered = if (selectedId != null) list.sortedBy { it.id == selectedId } else list
-        if (hitX.size < ordered.size) {
-            hitX = FloatArray(ordered.size); hitY = FloatArray(ordered.size)
-        }
-        val drawn = ArrayList<Vehicle>(ordered.size)
-        var n = 0
+        val now = SystemClock.uptimeMillis()
+        // Мало машин (выбран маршрут) — номера видны и издалека.
+        val labels = zoom >= 13.5 || vehicles.size <= 40
         val margin = 40 * dens
-        for (v in ordered) {
-            proj.toPixels(GeoPoint(v.lat, v.lon), pt)
+        hits.clear()
+        var chosen: Vehicle? = null
+        fun one(v: Vehicle, sel: Boolean) {
+            val (la, lo) = place(v, now)
+            geo.setCoords(la, lo)
+            proj.toPixels(geo, pt)
             val x = pt.x.toFloat()
             val y = pt.y.toFloat()
-            if (x < -margin || y < -margin || x > w + margin || y > h + margin) continue
-            val age = v.ageSec(nowSec)
-            val alpha = if (age != null && age > 300) 120 else 255
-            val sel = v.id == selectedId
-            val r = when {
-                sel -> 15f
-                big -> 12f
-                else -> 5.5f
-            } * dens
-            drawMarker(c, v, x, y, r, alpha, sel, label = big || sel)
-            hitX[n] = x; hitY[n] = y; n++
-            drawn.add(v)
+            if (x < -margin || y < -margin || x > c.width + margin || y > c.height + margin) return
+            val n = hits.size
+            if (n == hitX.size) { hitX = hitX.copyOf(n * 2); hitY = hitY.copyOf(n * 2) }
+            hitX[n] = x; hitY[n] = y
+            hits.add(v)
+            val stale = (v.ageSec(nowSec) ?: 0) > 300
+            if (labels || sel) pill(c, v, x, y, sel, stale) else dot(c, v, x, y, stale)
         }
-        hitV = drawn
+        for (v in vehicles) if (v.id == selectedId) chosen = v else one(v, false)
+        chosen?.let { one(it, true) }
+        if (moves.values.any { now - it.start < MOVE_MS }) mapView.postInvalidateOnAnimation()
     }
 
-    /** Круг цвета вида транспорта, номер маршрута внутри и «носик» по курсу движения. */
-    private fun drawMarker(c: Canvas, v: Vehicle, x: Float, y: Float, r: Float, alpha: Int, sel: Boolean, label: Boolean) {
-        val edge = if (light) 0xFFFFFFFF.toInt() else 0xFF0A0E11.toInt()
+    private fun edge() = if (light) 0xFFFFFFFF.toInt() else 0xFF161B24.toInt()
+    private fun body(v: Vehicle, stale: Boolean) = if (stale) 0xFF7A8594.toInt() else v.kind.color
+
+    private fun dot(c: Canvas, v: Vehicle, x: Float, y: Float, stale: Boolean) {
+        fill.color = edge()
+        c.drawCircle(x, y, 5.5f * dens, fill)
+        fill.color = body(v, stale)
+        c.drawCircle(x, y, 4 * dens, fill)
+    }
+
+    private fun pill(c: Canvas, v: Vehicle, x: Float, y: Float, sel: Boolean, stale: Boolean) {
+        val k = (if (sel) 1.3f else 1f) * dens
+        text.textSize = 12.5f * k
+        val hh = 10.5f * k
+        val hw = maxOf(hh, text.measureText(v.route) / 2 + 6 * k)
+        val rim = (if (sel) 3f else 1.75f) * dens
+        val rimColor = if (sel) 0xFFFFC933.toInt() else edge()
         val b = v.bearing
-        if (b != null) {
-            c.save()
-            c.rotate(b, x, y)
-            arrow.reset()
-            val tip = r + (if (label) 7f else 4.5f) * dens
-            val half = r * 0.62f
-            arrow.moveTo(x, y - tip)
-            arrow.lineTo(x - half, y - r * 0.55f)
-            arrow.lineTo(x + half, y - r * 0.55f)
-            arrow.close()
-            stroke.color = edge; stroke.alpha = alpha; stroke.strokeWidth = 3f * dens
-            stroke.strokeJoin = Paint.Join.ROUND
-            c.drawPath(arrow, stroke)
-            fill.color = if (sel) accent else v.kind.color; fill.alpha = alpha
-            c.drawPath(arrow, fill)
-            c.restore()
+        // Рамка, потом заливка — у «таблетки» и носика общий контур.
+        for (pass in 0..1) {
+            fill.color = if (pass == 0) rimColor else body(v, stale)
+            val e = if (pass == 0) rim else 0f
+            if (b != null) {
+                // Носик выходит из края «таблетки» в сторону движения.
+                val a = Math.toRadians(b.toDouble())
+                val sx = Math.sin(a).toFloat()
+                val sy = -Math.cos(a).toFloat()
+                val reach = minOf(
+                    if (sx == 0f) Float.MAX_VALUE else (hw - hh) / Math.abs(sx),
+                    if (sy == 0f) Float.MAX_VALUE else hh / Math.abs(sy),
+                ).coerceAtMost(hw - hh)
+                val cx = x + sx * reach
+                val cy = y
+                val tip = hh + 6.5f * k + e * 1.4f
+                val half = 6.5f * k + e
+                nose.reset()
+                nose.moveTo(cx + sx * tip, cy + sy * tip)
+                nose.lineTo(cx + sx * hh * 0.6f - sy * half, cy + sy * hh * 0.6f + sx * half)
+                nose.lineTo(cx + sx * hh * 0.6f + sy * half, cy + sy * hh * 0.6f - sx * half)
+                nose.close()
+                c.drawPath(nose, fill)
+            }
+            rect.set(x - hw - e, y - hh - e, x + hw + e, y + hh + e)
+            c.drawRoundRect(rect, hh + e, hh + e, fill)
         }
-        if (sel) {
-            fill.color = accent; fill.alpha = 255
-            c.drawCircle(x, y, r + 3.5f * dens, fill)
-        }
-        fill.color = v.kind.color; fill.alpha = alpha
-        c.drawCircle(x, y, r, fill)
-        stroke.color = edge; stroke.alpha = alpha
-        stroke.strokeWidth = (if (label) 2f else 1.5f) * dens
-        c.drawCircle(x, y, r, stroke)
-        if (label) {
-            val t = v.route
-            text.textSize = (if (t.length >= 3) 10.5f else 12.5f) * dens * (r / (12f * dens)).coerceAtMost(1.2f)
-            text.color = 0xFFFFFFFF.toInt(); text.alpha = alpha
-            val ty = y - (text.descent() + text.ascent()) / 2
-            c.drawText(t, x, ty, text)
-        }
+        text.color = 0xFFFFFFFF.toInt()
+        c.drawText(v.route, x, y - (text.descent() + text.ascent()) / 2, text)
     }
 
     override fun onSingleTapConfirmed(e: MotionEvent, mapView: MapView): Boolean {
-        val list = hitV
         var best = -1
-        var bestD = (26 * dens) * (26 * dens)
-        for (i in list.indices) {
+        var bestD = 20 * dens * 20 * dens
+        for (i in hits.indices) {
             val dx = hitX[i] - e.x
             val dy = hitY[i] - e.y
             val d = dx * dx + dy * dy
             if (d <= bestD) { bestD = d; best = i }
         }
-        return if (best >= 0) {
-            onTap(list[best]); true
-        } else {
-            onTap(null); false
-        }
+        if (best < 0) return false
+        onTap(hits[best])
+        return true
+    }
+
+    private companion object {
+        const val MOVE_MS = 1200f
     }
 }

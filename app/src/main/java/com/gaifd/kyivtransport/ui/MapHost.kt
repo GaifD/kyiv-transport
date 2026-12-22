@@ -9,19 +9,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gaifd.kyivtransport.data.Prefs
+import com.gaifd.kyivtransport.data.Stop
 import com.gaifd.kyivtransport.data.Vehicle
+import org.osmdroid.events.DelayedMapListener
+import org.osmdroid.events.MapListener
+import org.osmdroid.events.ScrollEvent
+import org.osmdroid.events.ZoomEvent
 import org.osmdroid.util.BoundingBox
-import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
-import org.osmdroid.views.overlay.CopyrightOverlay
 
 /**
  * Карта OpenStreetMap (ключ не нужен). Для тёмной темы те же плитки перекрашиваем:
@@ -54,22 +56,34 @@ private val DARK_FILTER = ColorMatrixColorFilter(
     }
 )
 
+/** Что показать на карте. */
+class MapContent(
+    val vehicles: List<Vehicle>,
+    val stops: List<Stop>,
+    val routes: List<RouteOverlay.Item> = emptyList(),
+    val selectedVehicle: String? = null,
+    val selectedStop: Stop? = null,
+    /** Показан маршрут — чужие остановки не рисуем. */
+    val routeStops: Set<Stop>? = null,
+)
+
 @Composable
 fun MapHost(
     prefs: Prefs,
     light: Boolean,
     layer: MapLayer,
-    vehicles: List<Vehicle>,
-    routeItems: List<RouteOverlay.Item>,
-    selectedId: String?,
-    onTap: (Vehicle?) -> Unit,
-    onReady: (MapView) -> Unit,
+    content: MapContent,
+    onVehicle: (Vehicle) -> Unit,
+    onStop: (Stop?) -> Unit,
+    onMoved: () -> Unit,
+    onReady: (MapView, Camera) -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val accent = C.accent.toArgb()
-    val tap by rememberUpdatedState(onTap)
+    val vehicleTap by rememberUpdatedState(onVehicle)
+    val stopTap by rememberUpdatedState(onStop)
+    val moved by rememberUpdatedState(onMoved)
     val pause by rememberUpdatedState(onPause)
     val resume by rememberUpdatedState(onResume)
 
@@ -83,14 +97,17 @@ fun MapHost(
             maxZoomLevel = 19.5
             // Не даём улететь далеко от Киева.
             setScrollableAreaLimitDouble(BoundingBox(50.80, 31.15, 50.15, 29.95))
-            controller.setZoom(prefs.zoom)
-            controller.setCenter(GeoPoint(prefs.lat, prefs.lon))
-            overlays.add(CopyrightOverlay(ctx))
+            addMapListener(DelayedMapListener(object : MapListener {
+                override fun onScroll(event: ScrollEvent?): Boolean { moved(); return false }
+                override fun onZoom(event: ZoomEvent?): Boolean { moved(); return false }
+            }, 250))
         }
     }
-    // Порядок слоёв: линии маршрутов под машинами.
-    val routeOverlay = remember { RouteOverlay(mapView).also { mapView.overlays.add(it) } }
-    val overlay = remember { VehicleOverlay(mapView) { tap(it) }.also { mapView.overlays.add(it) } }
+    val camera = remember { Camera(mapView) }
+    // Порядок слоёв: линии, остановки, машины.
+    val routes = remember { RouteOverlay(mapView).also { mapView.overlays.add(it) } }
+    val stops = remember { StopOverlay(mapView) { stopTap(it) }.also { mapView.overlays.add(it) } }
+    val vehicles = remember { VehicleOverlay(mapView) { vehicleTap(it) }.also { mapView.overlays.add(it) } }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
@@ -99,17 +116,19 @@ fun MapHost(
                 Lifecycle.Event.ON_RESUME -> { mapView.onResume(); resume() }
                 Lifecycle.Event.ON_PAUSE -> {
                     mapView.onPause()
-                    val c = mapView.mapCenter
-                    prefs.lat = c.latitude
-                    prefs.lon = c.longitude
-                    prefs.zoom = mapView.zoomLevelDouble
+                    if (mapView.height > 0) {
+                        val c = camera.center
+                        prefs.lat = c.latitude
+                        prefs.lon = c.longitude
+                        prefs.zoom = mapView.zoomLevelDouble
+                    }
                     pause()
                 }
                 else -> {}
             }
         }
         lifecycle.addObserver(obs)
-        onReady(mapView)
+        onReady(mapView, camera)
         onDispose {
             lifecycle.removeObserver(obs)
             mapView.onDetach()
@@ -122,12 +141,20 @@ fun MapHost(
         update = { mv ->
             if (mv.tileProvider.tileSource.name() != layer.source.name()) mv.setTileSource(layer.source)
             mv.overlayManager.tilesOverlay.setColorFilter(if (light || !layer.recolor) null else DARK_FILTER)
-            routeOverlay.items = routeItems
-            routeOverlay.light = light
-            overlay.vehicles = vehicles
-            overlay.selectedId = selectedId
-            overlay.accent = accent
-            overlay.light = light
+            // Цвет, пока плитки не загрузились.
+            mv.overlayManager.tilesOverlay.loadingBackgroundColor = if (light) 0xFFEFF1F4.toInt() else 0xFF1B212B.toInt()
+            mv.overlayManager.tilesOverlay.loadingLineColor = if (light) 0xFFE6E9ED.toInt() else 0xFF212834.toInt()
+            // Тёмный фильтр есть у всех подложек, кроме спутника: на нём подписи светлые.
+            val lightInk = light && layer.recolor
+            routes.items = content.routes
+            routes.light = lightInk
+            stops.stops = content.stops
+            stops.selected = content.selectedStop
+            stops.only = content.routeStops
+            stops.light = lightInk
+            vehicles.vehicles = content.vehicles
+            vehicles.selectedId = content.selectedVehicle
+            vehicles.light = lightInk
             mv.invalidate()
         },
     )

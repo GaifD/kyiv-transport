@@ -22,6 +22,8 @@ import urllib.parse
 import urllib.request
 import zipfile
 
+from refine import refine
+
 GTFS_URL = "http://193.23.225.211:8002/export-gtfs-static"
 OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter",
             "https://overpass.private.coffee/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
@@ -31,14 +33,14 @@ REPORT_DIR = "tools/out"
 KIND = {"1": 1, "2": 2, "3": 3}  # первая цифра route_id: 1 трамвай, 2 троллейбус, 3 автобус
 OSM_ROUTE = {1: "tram", 2: "trolleybus", 3: "bus"}
 
-os.makedirs(REPORT_DIR, exist_ok=True)
-rep = open(f"{REPORT_DIR}/routes_report.txt", "w", encoding="utf-8")
+rep = None
 
 
 def log(*a):
     s = " ".join(str(x) for x in a)
     print(s)
-    rep.write(s + "\n")
+    if rep:
+        rep.write(s + "\n")
 
 
 def http(url, data=None, timeout=240):
@@ -227,6 +229,9 @@ def match_score(gtfs_line, osm_line):
 
 
 def main():
+    global rep
+    os.makedirs(REPORT_DIR, exist_ok=True)
+    rep = open(f"{REPORT_DIR}/routes_report.txt", "w", encoding="utf-8")
     g = load_gtfs()
     version = g["feed_info"][0].get("feed_version", "") if g["feed_info"] else ""
     log("GTFS версия", version, "маршрутов", len(g["routes"]))
@@ -330,11 +335,17 @@ def main():
         "stops": [[n, round(la, 6), round(lo, 6)] for (n, la, lo), _ in sorted(all_stops.items(), key=lambda kv: kv[1])],
         "routes": out_routes,
     }
+    # Грубые линии — на улицы, остановки — все из OSM.
+    try:
+        refine(out, log)
+    except Exception as e:
+        log("Доработка не удалась — данные не меняем:", e)
+        sys.exit(1)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     data = json.dumps(out, ensure_ascii=False, separators=(",", ":")).encode()
     with gzip.open(OUT, "wb", 9) as f:
         f.write(data)
-    log(f"\nИтого направлений: OSM {stats['osm']}, GTFS {stats['gtfs']}; маршрутов {len(out_routes)}, остановок {len(all_stops)}; {len(data)//1024} КБ → {os.path.getsize(OUT)//1024} КБ gz")
+    log(f"\nИтого направлений: OSM {stats['osm']}, GTFS {stats['gtfs']}; маршрутов {len(out_routes)}, остановок {len(out['stops'])}; {len(data)//1024} КБ → {os.path.getsize(OUT)//1024} КБ gz")
 
 
 if __name__ == "__main__":
