@@ -264,7 +264,8 @@ object Routes {
     suspend fun load(ctx: Context) {
         if (_network.value != null) return
         _network.value = withContext(Dispatchers.IO) {
-            Network.parse(GZIPInputStream(ctx.assets.open("routes.json.gz")).use { it.readBytes().toString(Charsets.UTF_8) })
+            // Внутри gzip, но не с расширением .gz: такие файлы сборщик распаковывает и переименовывает.
+            Network.parse(GZIPInputStream(ctx.assets.open("routes.bin")).use { it.readBytes().toString(Charsets.UTF_8) })
         }
     }
 }

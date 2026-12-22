@@ -74,6 +74,9 @@ object Live {
     private val _state = MutableStateFlow(LiveState())
     val state: StateFlow<LiveState> = _state
 
+    /** Для тестов: показать готовое состояние без сети. */
+    internal fun show(state: LiveState) { _state.value = state }
+
     suspend fun refresh() {
         _state.value = _state.value.copy(loading = true)
         val started = System.currentTimeMillis()

@@ -18,7 +18,7 @@ import time
 import urllib.parse
 import urllib.request
 
-ASSET = "app/src/main/assets/routes.json.gz"
+ASSET = "app/src/main/assets/routes.bin"
 OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter",
             "https://overpass.private.coffee/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
 MX, MY = 70_913.0, 111_320.0

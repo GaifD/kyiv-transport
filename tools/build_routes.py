@@ -7,7 +7,7 @@
   • OpenStreetMap (Overpass API) — точные линии по улицам. Берём, только если линия OSM
     совпадает с городской (точки GTFS лежат рядом с ней), иначе остаётся линия GTFS.
 
-Результат: app/src/main/assets/routes.json.gz и отчёт tools/out/routes_report.txt.
+Результат: app/src/main/assets/routes.bin и отчёт tools/out/routes_report.txt.
 """
 import collections
 import csv
@@ -28,7 +28,7 @@ GTFS_URL = "http://193.23.225.211:8002/export-gtfs-static"
 OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter",
             "https://overpass.private.coffee/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
 KYIV_AREA = 3600421866  # relation 421866 «Київ»
-OUT = "app/src/main/assets/routes.json.gz"
+OUT = "app/src/main/assets/routes.bin"
 REPORT_DIR = "tools/out"
 KIND = {"1": 1, "2": 2, "3": 3}  # первая цифра route_id: 1 трамвай, 2 троллейбус, 3 автобус
 OSM_ROUTE = {1: "tram", 2: "trolleybus", 3: "bus"}

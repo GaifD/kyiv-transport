@@ -141,9 +141,9 @@ fun MapHost(
         update = { mv ->
             if (mv.tileProvider.tileSource.name() != layer.source.name()) mv.setTileSource(layer.source)
             mv.overlayManager.tilesOverlay.setColorFilter(if (light || !layer.recolor) null else DARK_FILTER)
-            // Цвет, пока плитки не загрузились.
-            mv.overlayManager.tilesOverlay.loadingBackgroundColor = if (light) 0xFFEFF1F4.toInt() else 0xFF1B212B.toInt()
-            mv.overlayManager.tilesOverlay.loadingLineColor = if (light) 0xFFE6E9ED.toInt() else 0xFF212834.toInt()
+            // Цвет, пока плитки не загрузились; тёмный фильтр сам его перекрасит.
+            mv.overlayManager.tilesOverlay.loadingBackgroundColor = 0xFFEFF1F4.toInt()
+            mv.overlayManager.tilesOverlay.loadingLineColor = 0xFFE6E9ED.toInt()
             // Тёмный фильтр есть у всех подложек, кроме спутника: на нём подписи светлые.
             val lightInk = light && layer.recolor
             routes.items = content.routes

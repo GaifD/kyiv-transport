@@ -327,7 +327,7 @@ private fun OnWay(env: Env, t: Track, kind: Kind) {
 private fun vehicleLine(v: Vehicle, nowSec: Long) = listOfNotNull(
     v.board?.let { "борт $it" },
     v.speedKmh?.let { "${it.toInt()} км/ч" },
-    v.ageSec(nowSec)?.let { "отметка ${ago(it)} назад" },
+    v.ageSec(nowSec)?.let { "${ago(it)} назад" },
 ).joinToString(" · ")
 
 /** Вертикальная линия маршрута слева с кружком остановки. */
