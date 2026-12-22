@@ -17,6 +17,9 @@ import com.gaifd.kyivtransport.data.Prefs
 import com.gaifd.kyivtransport.data.Routes
 import com.gaifd.kyivtransport.ui.AppScreen
 import com.gaifd.kyivtransport.ui.KyivTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,6 +73,22 @@ class ScreenTest {
         shot("6-search")
         rule.onNode(hasSetTextAction()).performTextInput("контрактов")
         shot("7-found")
+    }
+
+    @Test fun pickMine() {
+        start(true, full())
+        rule.onNodeWithText("Маршруты").performClick()
+        rule.onNodeWithText("Выбрать").performClick()
+        rule.onNodeWithContentDescription("Трамвай 11").performClick()
+        rule.onNodeWithContentDescription("Трамвай 12").performClick()
+        shot("12-pick")
+        rule.onNodeWithText("Готово").performClick()
+        shot("13-mine")
+        assertEquals(setOf("1:11", "1:12"), Prefs(rule.activity).favorites)
+        assertTrue(Prefs(rule.activity).onlyMine)
+        rule.onNodeWithText("Мои").performClick()
+        rule.waitForIdle()
+        assertFalse(Prefs(rule.activity).onlyMine)
     }
 
     @Test fun dark() {

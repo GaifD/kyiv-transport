@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -109,6 +110,7 @@ fun AppScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
     var favRoutes by remember { mutableStateOf(prefs.favorites) }
     var favStops by remember { mutableStateOf(prefs.favoriteStops) }
     var hidden by remember { mutableStateOf(prefs.hiddenKinds) }
+    var onlyMine by remember { mutableStateOf(prefs.onlyMine) }
     var layer by remember { mutableStateOf(MapLayer.of(prefs.layer)) }
     var stack by remember { mutableStateOf<List<Panel>>(listOf(Panel.Home)) }
     var tab by remember { mutableIntStateOf(0) }
@@ -242,15 +244,21 @@ fun AppScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
         openVehicle = { open(Panel.OfVehicle(it)) },
         toggleRoute = { k -> favRoutes = if (k in favRoutes) favRoutes - k else favRoutes + k; prefs.favorites = favRoutes },
         toggleStop = { s -> favStops = if (s.key in favStops) favStops - s.key else favStops + s.key; prefs.favoriteStops = favStops },
+        picked = { onlyMine = favRoutes.isNotEmpty(); prefs.onlyMine = onlyMine },
         close = { home() },
         bottomPadding = PaddingValues(bottom = navBar + 24.dp),
     )
 
-    val content = remember(panel, live.vehicles, arrivals, net, hidden) {
+    val content = remember(panel, live.vehicles, arrivals, net, hidden, onlyMine, favRoutes) {
         val all = live.vehicles
         val stops = net?.served.orEmpty()
         when (panel) {
-            Panel.Home -> MapContent(all.filter { it.kind.code.toString() !in hidden }, stops)
+            Panel.Home -> MapContent(
+                // Свои маршруты показываем все, даже если их вид транспорта скрыт. Избранных нет — фильтр не действует.
+                if (onlyMine && favRoutes.isNotEmpty()) all.filter { it.routeKey in favRoutes }
+                else all.filter { it.kind.code.toString() !in hidden },
+                stops,
+            )
             is Panel.OfStop -> {
                 val coming = arrivals.at(panel.stop, System.currentTimeMillis() / 1000).map { it.track.vehicle }.distinctBy { it.id }
                 MapContent(coming, stops, selectedStop = panel.stop)
@@ -334,7 +342,15 @@ fun AppScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
                             fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = C.warn, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (panel == Panel.Home) KindFilter(live.vehicles.groupingBy { it.kind }.eachCount(), hidden) { code ->
+                    if (panel == Panel.Home) KindFilter(live.vehicles.groupingBy { it.kind }.eachCount(), hidden,
+                        mine = onlyMine && favRoutes.isNotEmpty(),
+                        onMine = {
+                            if (favRoutes.isEmpty()) { tab = 2; toast("Нажмите «Выбрать» и отметьте свои маршруты") }
+                            else { onlyMine = !onlyMine; prefs.onlyMine = onlyMine }
+                        },
+                    ) { code ->
+                        // Нажали на вид транспорта в режиме «Мои» — возвращаемся к обычной карте.
+                        if (onlyMine) { onlyMine = false; prefs.onlyMine = false; if (code !in hidden) return@KindFilter }
                         hidden = if (code in hidden) hidden - code else hidden + code
                         prefs.hiddenKinds = hidden
                     }
@@ -392,14 +408,24 @@ private fun SearchBar(onSearch: () -> Unit, onSettings: () -> Unit) {
 
 /** Какие виды транспорта показывать на карте. */
 @Composable
-private fun KindFilter(counts: Map<Kind, Int>, hidden: Set<String>, onToggle: (String) -> Unit) {
+private fun KindFilter(counts: Map<Kind, Int>, hidden: Set<String>, mine: Boolean, onMine: () -> Unit, onToggle: (String) -> Unit) {
     Row(
         Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Row(
+            Modifier.shadow(4.dp, CircleShape).clip(CircleShape).background(if (mine) C.sun else C.surface)
+                .clickable(onClick = onMine).heightIn(min = 40.dp).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val ink = if (mine) Color(0xFF141A24) else C.muted
+            Icon(Icons.Filled.Star, null, tint = ink, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Мои", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = ink)
+        }
         for (k in listOf(Kind.TRAM, Kind.TROLLEY, Kind.BUS)) {
             val code = k.code.toString()
-            val on = code !in hidden
+            val on = !mine && code !in hidden
             Row(
                 Modifier.shadow(4.dp, CircleShape).clip(CircleShape).background(if (on) Color(k.color) else C.surface)
                     .clickable { onToggle(code) }.heightIn(min = 40.dp).padding(horizontal = 14.dp),

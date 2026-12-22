@@ -22,6 +22,11 @@ class Prefs(ctx: Context) {
         get() = set("hidden_kinds")
         set(v) = sp.edit().putStringSet("hidden_kinds", v).apply()
 
+    /** На карте только избранные маршруты. */
+    var onlyMine: Boolean
+        get() = sp.getBoolean("only_mine", false)
+        set(v) = sp.edit().putBoolean("only_mine", v).apply()
+
     var lat: Double
         get() = sp.getFloat("lat", 50.4501f).toDouble()
         set(v) = sp.edit().putFloat("lat", v.toFloat()).apply()

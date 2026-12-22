@@ -1,6 +1,7 @@
 package com.gaifd.kyivtransport.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +28,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +70,8 @@ class Env(
     val openVehicle: (String) -> Unit,
     val toggleRoute: (String) -> Unit,
     val toggleStop: (Stop) -> Unit,
+    /** Закончили отмечать свои маршруты. */
+    val picked: () -> Unit,
     val close: () -> Unit,
     val bottomPadding: PaddingValues,
 )
@@ -88,7 +94,7 @@ fun HomePanel(env: Env, tab: Int, onTab: (Int) -> Unit, here: Pair<Double, Doubl
                 }
             }
             1 -> Favorites(env, net)
-            else -> AllRoutes(env, net)
+            else -> AllRoutes(env, net, pickable = true)
         }
     }
 }
@@ -157,7 +163,8 @@ private fun Favorites(env: Env, net: Network) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AllRoutes(env: Env, net: Network) {
+fun AllRoutes(env: Env, net: Network, pickable: Boolean = false) {
+    var picking by remember { mutableStateOf(false) }
     val live = remember(env.vehicles) { env.vehicles.groupingBy { it.routeKey.lowercase() }.eachCount() }
     // Город иногда показывает машины на маршрутах, которых нет в его же списке, — их тоже даём.
     val byKind = remember(net, live) {
@@ -167,6 +174,23 @@ fun AllRoutes(env: Env, net: Network) {
         (known + extra).distinct().groupBy { it.kind }.mapValues { (_, l) -> l.sortedWith(compareBy(routeOrder) { it.route }) }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = env.bottomPadding) {
+        if (pickable) item(key = "pick") {
+            Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (picking) "Отметьте свои маршруты" + (if (env.favRoutes.isEmpty()) "" else ": ${env.favRoutes.size}")
+                    else "Можно следить только за своими",
+                    Modifier.weight(1f), fontSize = 14.sp, color = C.muted,
+                )
+                Text(
+                    if (picking) "Готово" else "Выбрать",
+                    Modifier.clip(RoundedCornerShape(12.dp)).background(C.ink).clickable {
+                        picking = !picking
+                        if (!picking) env.picked()
+                    }.padding(horizontal = 16.dp, vertical = 12.dp),
+                    color = C.onInk, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold,
+                )
+            }
+        }
         for (k in Kind.entries) {
             val list = byKind[k] ?: continue
             item(key = k) {
@@ -178,13 +202,17 @@ fun AllRoutes(env: Env, net: Network) {
                 ) {
                     for (r in list) RouteBadge(
                         r.kind, r.route,
-                        Modifier.clip(RoundedCornerShape(8.dp)).clickable { env.openRoute(r.key, 0) }.heightIn(min = 40.dp),
-                        idle = live.isNotEmpty() && r.key.lowercase() !in live,
+                        Modifier.clip(RoundedCornerShape(8.dp))
+                            .clickable { if (picking) env.toggleRoute(r.key) else env.openRoute(r.key, 0) }
+                            .then(if (picking && r.key in env.favRoutes) Modifier.border(3.dp, C.sun, RoundedCornerShape(8.dp)) else Modifier)
+                            .heightIn(min = 40.dp),
+                        // При выборе бледные — не отмеченные, иначе — те, где сейчас никого.
+                        idle = if (picking) r.key !in env.favRoutes else live.isNotEmpty() && r.key.lowercase() !in live,
                     )
                 }
             }
         }
-        if (live.isNotEmpty()) item { Note("Бледные — сейчас на линии никого нет.") }
+        if (live.isNotEmpty() && !picking) item { Note("Бледные — сейчас на линии никого нет.") }
     }
 }
 
