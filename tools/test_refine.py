@@ -59,4 +59,16 @@ ow = R.Net([{"id": 1, "nodes": [1, 2], "tags": {"highway": "primary", "oneway": 
             {"id": 3, "nodes": [2, 3], "tags": {"highway": "primary"}}], nodes, set(), False)
 m = ow.match([at(480, 25), at(20, 25)])
 assert m[-1][1] > Y0 + 55, m
+
+# Против одностороннего: строгий граф отказывается, запасной справляется.
+two = [{"id": 1, "nodes": [2, 1], "tags": {"highway": "primary", "oneway": "yes"}}]
+assert R.Net(two, nodes, set(), False).match([at(5, 0), at(250, 0), at(495, 0)]) is None
+assert R.Net(two, nodes, set(), False, loose=True).match([at(5, 0), at(250, 0), at(495, 0)])
+
+# Одна точка у дороги, с которой не съехать, не должна губить весь маршрут.
+nodes2 = {**{i: at(i * 300, 0) for i in range(8)}, 90: at(1000, 90), 91: at(1100, 90)}
+island = R.Net([{"id": 1, "nodes": list(range(8)), "tags": {"highway": "primary"}},
+                {"id": 2, "nodes": [90, 91], "tags": {"highway": "primary"}}], nodes2, set(), False)
+m = island.match([at(5, 0), at(600, 3), at(1050, 88), at(1500, 0), at(2090, 0)])
+assert m and abs(R.Line(m).m[-1] - 2085) < 10, m
 print("ok")

@@ -109,16 +109,17 @@ def overpass(q, log):
 def fetch(bbox, log):
     b = ",".join(f"{v:.4f}" for v in bbox)
     roads = overpass(f"""[out:json][timeout:300][bbox:{b}];
-relation["type"="route"]["route"~"^(tram|trolleybus|bus)$"]->.r;
+relation["type"="route"]["route"~"^(tram|light_rail|trolleybus|bus)$"]->.r;
 way(r.r)[highway]->.t;
 (.t; way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|busway|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"];
- way["railway"="tram"];)->.w;
+ way["railway"~"^(tram|light_rail)$"];)->.w;
 .w out body qt;
 node(w.w); out skel qt;
 .t out ids;""", log)
     stops = overpass(f"""[out:json][timeout:200][bbox:{b}];
 (node["highway"="bus_stop"]; nwr["public_transport"="platform"]; nwr["railway"="platform"]["tram"="yes"];
- node["public_transport"="stop_position"]["train"!="yes"]["subway"!="yes"]; node["railway"="tram_stop"];);
+ node["public_transport"="stop_position"]["train"!="yes"]["subway"!="yes"]; node["railway"="tram_stop"];
+ node["railway"~"^(station|halt|stop)$"]["station"="light_rail"]; node["railway"~"^(station|halt|stop)$"]["light_rail"="yes"];);
 out center tags qt;""", log)
     return roads, stops
 
@@ -128,13 +129,14 @@ class Net:
 
     COST = {"residential": 1.5, "living_street": 1.8, "unclassified": 1.3, "service": 1.6}
 
-    def __init__(self, ways, nodes, transit, tram):
+    def __init__(self, ways, nodes, transit, tram, loose=False):
+        """loose — запасной вариант: против одностороннего движения можно, но дорого (в OSM бывают ошибки и разрывы)."""
         self.adj = collections.defaultdict(list)
         self.pos = nodes
         self.grid = Grid()
         for w in ways:
             t = w.get("tags", {})
-            if tram != (t.get("railway") == "tram"):
+            if tram != (t.get("railway") in ("tram", "light_rail")):
                 continue
             ow = t.get("oneway")
             if ow is None and (t.get("junction") == "roundabout" or t.get("highway") == "motorway"):
@@ -147,12 +149,11 @@ class Net:
                 if a not in nodes or c not in nodes or a == c:
                     continue
                 d = math.dist(nodes[a], nodes[c])
-                if ow != "-1":
-                    self.adj[a].append((c, d, f))
-                    self.grid.add(nodes[a], nodes[c], (a, c, f))
-                if ow not in ("yes", "1", "true"):
-                    self.adj[c].append((a, d, f))
-                    self.grid.add(nodes[a], nodes[c], (c, a, f))
+                for u, v, ok in ((a, c, ow != "-1"), (c, a, ow not in ("yes", "1", "true"))):
+                    if ok or loose:
+                        g = f if ok else f * 4
+                        self.adj[u].append((v, d, g))
+                        self.grid.add(nodes[a], nodes[c], (u, v, g))
 
     def candidates(self, p, limit, count):
         res = []
@@ -200,11 +201,13 @@ class Net:
             return None
         score = [c[0] ** 2 / 800 for c in layers[0]]
         back = []
+        kept, skipped = 0, 0  # последняя принятая точка и сколько точек пропустили
+        order = [0]
         for i in range(1, len(layers)):
-            straight = math.dist(used[i - 1], used[i])
+            straight = math.dist(used[kept], used[i])
             best = [(1e18, -1, None)] * len(layers[i])
             targets = {c[1] for c in layers[i]}
-            for ai, (_, a, b, t) in enumerate(layers[i - 1]):
+            for ai, (_, a, b, t) in enumerate(layers[kept]):
                 if score[ai] >= 1e17:
                     continue
                 la = math.dist(self.pos[a], self.pos[b])
@@ -223,9 +226,18 @@ class Net:
                     if s < best[bi][0]:
                         best[bi] = (s, ai, path)
             if min(b[0] for b in best) >= 1e17:
-                return None
+                # К этой точке не проехать (часто она на соседней дороге) — попробуем сразу к следующей.
+                skipped += 1
+                if skipped > 2 + len(layers) * 0.12:
+                    return None
+                continue
+            kept = i
+            order.append(i)
             score = [b[0] for b in best]
             back.append(best)
+        if len(order) < 2 or math.dist(used[order[-1]], used[-1]) > 400:
+            return None
+        layers = [layers[i] for i in order]
         j = min(range(len(score)), key=score.__getitem__)
 
         def point(c):
@@ -274,10 +286,11 @@ def load_stops(elements):
         if "lat" not in c:
             continue
         name = (t.get("name:uk") or t.get("name") or "").strip()
-        tram = t.get("tram") == "yes" or t.get("railway") in ("tram_stop", "platform")
+        tram = t.get("tram") == "yes" or t.get("railway") in ("tram_stop", "platform", "station", "halt", "stop") \
+            or t.get("light_rail") == "yes"
         road = t.get("highway") == "bus_stop" or t.get("bus") == "yes" or t.get("trolleybus") == "yes"
         onroad = t.get("public_transport") == "stop_position" or \
-            (t.get("railway") == "tram_stop" and t.get("public_transport") != "platform")
+            (t.get("railway") in ("tram_stop", "station", "halt", "stop") and t.get("public_transport") != "platform")
         raw.append({"name": name, "p": xy(c["lat"], c["lon"]), "onroad": onroad,
                     "tram": tram, "road": road or not tram})
     named = Grid()
@@ -383,6 +396,8 @@ def refine(data, log=print):
     transit = {e["id"] for e in roads if e["type"] == "way" and "nodes" not in e}
     street = Net(ways.values(), nodes, transit, False)
     rails = Net(ways.values(), nodes, transit, True)
+    street2 = Net(ways.values(), nodes, transit, False, loose=True)
+    rails2 = Net(ways.values(), nodes, transit, True, loose=True)
     stops = load_stops(stop_el)
     index = Grid()
     for i, s in enumerate(stops):
@@ -407,19 +422,22 @@ def refine(data, log=print):
             had = [old[i] for i in d["stops"]]
             pts = gl
             if d["src"] == "gtfs":
-                m = net.match(gl)
-                if m:
+                why = "нет пути по улицам"
+                for graph in (net, rails2 if r["k"] == 1 else street2):
+                    m = graph.match(gl)
+                    if not m:
+                        continue
                     L = Line(m)
                     off = sorted(L.dist(p)[0] for p in gl)
-                    ratio = L.m[-1] / max(1.0, Line(gl).m[-1])
-                    if off[int(len(off) * 0.9)] < 60 and 0.85 < ratio < 1.5:
+                    p90, ratio = off[int(len(off) * 0.9)], L.m[-1] / max(1.0, Line(gl).m[-1])
+                    if p90 < 90 and 0.85 < ratio < 1.5:
                         pts = [xy(*p) for p in simplify([ll(p) for p in m], 2.5)]
                         d["src"] = "match"
                         d["line"] = encode([ll(p) for p in pts])
-                    else:
-                        log(f"{rid:>8} №{r['n']:<5} dir {d['d']}: притянуть не вышло, p90 {off[int(len(off) * .9)]:.0f} м, длина ×{ratio:.2f}")
-                else:
-                    log(f"{rid:>8} №{r['n']:<5} dir {d['d']}: нет пути по улицам")
+                        break
+                    why = f"притянуть не вышло, p90 {p90:.0f} м, длина ×{ratio:.2f}"
+                if d["src"] == "gtfs":
+                    log(f"{rid:>8} №{r['n']:<5} dir {d['d']}: {why}")
             L = Line(pts)
             got = stops_along(L, stops, index, net, r["k"]) if d["src"] != "gtfs" else []
             if len(got) * 0.8 > len(had) or (d["src"] == "match" and len(got) >= len(had)):
