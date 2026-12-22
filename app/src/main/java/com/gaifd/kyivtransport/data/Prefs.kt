@@ -27,6 +27,15 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("only_mine", false)
         set(v) = sp.edit().putBoolean("only_mine", v).apply()
 
+    /** Когда последний раз проверяли свежие маршруты и метка скачанного файла. */
+    var routesCheckedAt: Long
+        get() = sp.getLong("routes_checked", 0)
+        set(v) = sp.edit().putLong("routes_checked", v).apply()
+
+    var routesEtag: String
+        get() = sp.getString("routes_etag", "")!!
+        set(v) = sp.edit().putString("routes_etag", v).apply()
+
     var lat: Double
         get() = sp.getFloat("lat", 50.4501f).toDouble()
         set(v) = sp.edit().putFloat("lat", v.toFloat()).apply()

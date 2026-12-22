@@ -6,6 +6,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.zip.GZIPInputStream
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -154,7 +157,7 @@ class RouteInfo(val id: String, val number: String, val kind: Kind, val name: St
 class Track(val vehicle: Vehicle, val route: RouteInfo, val line: RouteLine, val meters: Double)
 
 /** Все маршруты и остановки. Неизменяемый: собирается один раз при запуске. */
-class Network(val version: String, val stops: List<Stop>, val routes: List<RouteInfo>) {
+class Network(val version: String, val built: String, val stops: List<Stop>, val routes: List<RouteInfo>) {
     private val byId = routes.associateBy { it.id }
     private val byKey = routes.associateBy { it.key.lowercase() }
 
@@ -230,7 +233,7 @@ class Network(val version: String, val stops: List<Stop>, val routes: List<Route
                 }.filter { it.lat.size >= 2 }
                 if (dirs.isNotEmpty()) routes.add(RouteInfo(id, r.getString("n"), Kind.fromCode(id), r.optString("name"), dirs))
             }
-            return Network(j.optString("v"), stops, routes)
+            return Network(j.optString("v"), j.optString("built"), stops, routes)
         }
 
         /** Google encoded polyline → широты и долготы. */
@@ -257,15 +260,84 @@ class Network(val version: String, val stops: List<Stop>, val routes: List<Route
     }
 }
 
+/**
+ * Откуда берутся маршруты: файл из APK или более свежий, скачанный с GitHub
+ * (его каждую неделю пересобирает workflow «Update route data»).
+ */
 object Routes {
+    private const val URL_FRESH = "https://raw.githubusercontent.com/GaifD/kyiv-transport/main/app/src/main/assets/routes.bin"
+    private const val CHECK_EVERY_MS = 24 * 60 * 60 * 1000L
+    private const val MAX_BYTES = 5_000_000
+
     private val _network = MutableStateFlow<Network?>(null)
     val network: StateFlow<Network?> = _network
 
+    /** Скачан новый файл, но открытые экраны держатся за старые маршруты — подменим при следующем открытии. */
+    @Volatile private var pending = false
+
+    private fun file(ctx: Context) = File(ctx.filesDir, "routes.bin")
+
+    private fun unpack(bytes: ByteArray) = GZIPInputStream(bytes.inputStream()).use { it.readBytes().toString(Charsets.UTF_8) }
+
+    /** Дата сборки данных («2026-12-22») — она в самом начале файла. */
+    internal fun builtOf(text: String): String =
+        Regex("\"built\":\"(\\d{4}-\\d{2}-\\d{2})\"").find(text.take(200))?.groupValues?.get(1).orEmpty()
+
     suspend fun load(ctx: Context) {
-        if (_network.value != null) return
+        if (_network.value != null && !pending) return
         _network.value = withContext(Dispatchers.IO) {
             // Внутри gzip, но не с расширением .gz: такие файлы сборщик распаковывает и переименовывает.
-            Network.parse(GZIPInputStream(ctx.assets.open("routes.bin")).use { it.readBytes().toString(Charsets.UTF_8) })
+            val bundled = unpack(ctx.assets.open("routes.bin").use { it.readBytes() })
+            val saved = runCatching { file(ctx).takeIf { it.exists() }?.let { unpack(it.readBytes()) } }.getOrNull()
+            pending = false
+            // После обновления приложения файл в APK может быть новее скачанного.
+            saved?.takeIf { builtOf(it) > builtOf(bundled) }?.let { runCatching { Network.parse(it) }.getOrNull() }
+                ?: Network.parse(bundled)
         }
+    }
+
+    /** Раз в сутки спрашивает, нет ли маршрутов посвежее. Не вышло — попробуем при следующем запуске. */
+    suspend fun update(ctx: Context, prefs: Prefs) {
+        val current = _network.value ?: return
+        val now = System.currentTimeMillis()
+        if (now - prefs.routesCheckedAt in 0 until CHECK_EVERY_MS) return
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val conn = URL(URL_FRESH).openConnection() as HttpURLConnection
+                conn.connectTimeout = 10_000
+                conn.readTimeout = 20_000
+                if (prefs.routesEtag.isNotEmpty()) conn.setRequestProperty("If-None-Match", prefs.routesEtag)
+                try {
+                    when (conn.responseCode) {
+                        304 -> prefs.routesCheckedAt = now
+                        200 -> {
+                            val bytes = conn.inputStream.use { it.readBytes() }
+                            if (accept(ctx, bytes, current)) pending = true
+                            prefs.routesEtag = conn.getHeaderField("ETag").orEmpty()
+                            prefs.routesCheckedAt = now
+                        }
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            }
+        }
+    }
+
+    /** Сохраняет скачанное, только если оно новее и похоже на правду: битый файл не должен оставить без маршрутов. */
+    internal fun accept(ctx: Context, bytes: ByteArray, current: Network): Boolean {
+        if (bytes.size > MAX_BYTES) return false
+        val fresh = runCatching { Network.parse(unpack(bytes)) }.getOrNull() ?: return false
+        if (fresh.built <= current.built) return false
+        if (fresh.routes.size < current.routes.size * 0.6 || fresh.served.size < current.served.size * 0.6) return false
+        val tmp = File(ctx.filesDir, "routes.tmp")
+        tmp.writeBytes(bytes)
+        return tmp.renameTo(file(ctx))
+    }
+
+    internal fun reset(ctx: Context) {
+        file(ctx).delete()
+        _network.value = null
+        pending = false
     }
 }

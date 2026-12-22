@@ -12,6 +12,8 @@ Android-приложение: где сейчас трамваи, троллей
 **Данные.** Машины — портал открытых данных Киева (data.kyivcity.gov.ua), КП «Київпастранс», GTFS Realtime.
 Маршруты — GTFS города; линии и остановки уточнены по OpenStreetMap (© участники OpenStreetMap, ODbL).
 Файл `app/src/main/assets/routes.bin` раз в неделю пересобирает workflow «Update route data» (`tools/build_routes.py`, `tools/refine.py`).
+Приложение раз в сутки само проверяет этот файл в ветке `main` и подхватывает новый при следующем открытии,
+поэтому менять его формат без оглядки на старые версии приложения нельзя.
 
 **Сборка.** APK собирается в GitHub Actions: вкладка Actions → Build APK → Artifacts.
 Тесты: `gradle :app:testDebugUnitTest`; скриншоты экранов складываются в `app/build/screens`.

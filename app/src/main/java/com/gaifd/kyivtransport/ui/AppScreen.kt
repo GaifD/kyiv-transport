@@ -105,7 +105,7 @@ fun AppScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
     val density = LocalDensity.current
     val live by Live.state.collectAsState()
     val net by Routes.network.collectAsState()
-    LaunchedEffect(Unit) { Routes.load(ctx) }
+    LaunchedEffect(Unit) { Routes.load(ctx); Routes.update(ctx.applicationContext, prefs) }
 
     var favRoutes by remember { mutableStateOf(prefs.favorites) }
     var favStops by remember { mutableStateOf(prefs.favoriteStops) }
