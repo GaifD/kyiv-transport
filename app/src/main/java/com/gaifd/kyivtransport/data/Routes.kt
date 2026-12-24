@@ -16,7 +16,7 @@ import kotlin.math.floor
 import kotlin.math.hypot
 
 /** Остановка: одна платформа на одной стороне улицы. */
-class Stop(val id: Int, val name: String, val lat: Double, val lon: Double) {
+class Stop(val id: Int, val name: String, val lat: Double, val lon: Double, val metro: Boolean = false) {
     /** Для избранного: номер меняется при обновлении данных, название и место — почти никогда. */
     val key: String get() = "$name|$lat|$lon"
 
@@ -135,6 +135,12 @@ class RouteLine(
         return (lat[i] + (lat[i + 1] - lat[i]) * t) to (lon[i] + (lon[i + 1] - lon[i]) * t)
     }
 
+    /** Куда смотрит линия в этом месте, градусы. */
+    fun headingAt(m: Double): Float {
+        val i = floor(position(m)).toInt().coerceIn(0, lat.size - 2)
+        return ((Math.toDegrees(atan2(x[i + 1] - x[i], y[i + 1] - y[i])) + 360) % 360).toFloat()
+    }
+
     /** Номер следующей остановки (машина, стоящая на остановке, её ещё не проехала) или null после конечной. */
     fun nextStop(m: Double): Int? = stopAt.indexOfFirst { it >= m - 30 }.takeIf { it >= 0 }
 
@@ -154,7 +160,13 @@ class RouteInfo(val id: String, val number: String, val kind: Kind, val name: St
 }
 
 /** Машина на своём маршруте: направление и сколько метров линии уже проехала. */
-class Track(val vehicle: Vehicle, val route: RouteInfo, val line: RouteLine, val meters: Double)
+class Track(
+    val vehicle: Vehicle, val route: RouteInfo, val line: RouteLine, val meters: Double,
+    /** Когда будет на каждой остановке, если едет по графику (метро); NEVER — туда не едет. */
+    val due: LongArray? = null,
+) {
+    companion object { const val NEVER = Long.MAX_VALUE }
+}
 
 /** Все маршруты и остановки. Неизменяемый: собирается один раз при запуске. */
 class Network(
@@ -163,6 +175,7 @@ class Network(
     val stops: List<Stop>,
     val routes: List<RouteInfo>,
     val fleet: Fleet = Fleet.EMPTY,
+    val metro: Metro? = null,
 ) {
     private val byId = routes.associateBy { it.id }
     private val byKey = routes.associateBy { it.key.lowercase() }
@@ -175,7 +188,8 @@ class Network(
         for (s in stops) {
             val list = serves[s.id].orEmpty()
             s.serves = list.distinctBy { it.line }
-            s.toward = list.mapNotNull { it.line.stops.getOrNull(it.index + 1)?.name }
+            // У станции метро платформы общие, «в сторону» у неё нет.
+            if (!s.metro) s.toward = list.mapNotNull { it.line.stops.getOrNull(it.index + 1)?.name }
                 .filter { it != s.name }
                 .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
         }
@@ -219,11 +233,11 @@ class Network(
     }
 
     companion object {
-        /** spareFleet — откуда взять модели машин, если в самом файле их нет. */
-        fun parse(text: String, spareFleet: () -> Fleet? = { null }): Network {
+        /** spare — откуда взять модели машин и метро, если в самом файле их нет. */
+        fun parse(text: String, spare: JSONObject? = null): Network {
             val j = JSONObject(text)
             val sa = j.getJSONArray("stops")
-            val stops = List(sa.length()) {
+            val ground = List(sa.length()) {
                 val s = sa.getJSONArray(it)
                 Stop(it, s.getString(0), s.getDouble(1), s.getDouble(2))
             }
@@ -236,13 +250,18 @@ class Network(
                     val d = da.getJSONObject(i)
                     val (la, lo) = decode(d.getString("line"))
                     val ids = d.getJSONArray("stops")
-                    RouteLine(d.getInt("d"), d.optString("h"), d.optString("src"), la, lo, List(ids.length()) { k -> stops[ids.getInt(k)] })
+                    RouteLine(d.getInt("d"), d.optString("h"), d.optString("src"), la, lo, List(ids.length()) { k -> ground[ids.getInt(k)] })
                 }.filter { it.lat.size >= 2 }
                 if (dirs.isNotEmpty()) routes.add(RouteInfo(id, r.getString("n"), Kind.fromCode(id), r.optString("name"), dirs))
             }
-            // Без моделей приложение проживёт, без маршрутов — нет: ошибка в моделях не должна портить остальное.
-            val fleet = runCatching { Fleet.parse(j.optJSONObject("fleet")) }.getOrNull() ?: spareFleet() ?: Fleet.EMPTY
-            return Network(j.optString("v"), j.optString("built"), stops, routes, fleet)
+            // Без моделей и метро приложение проживёт, без маршрутов — нет: ошибка в них не должна портить остальное.
+            fun <T> extra(read: (JSONObject) -> T?): T? =
+                runCatching { read(j) }.getOrNull() ?: spare?.let { runCatching { read(it) }.getOrNull() }
+            val fleet = extra { Fleet.parse(it.optJSONObject("fleet")) } ?: Fleet.EMPTY
+            val metro = extra { Metro.parse(it.optJSONArray("metro"), ground.size, ::decode) }
+            metro?.lines?.forEach { routes.add(it.route) }
+            val stops = ground + metro?.lines.orEmpty().flatMap { it.route.dirs.first().stops }
+            return Network(j.optString("v"), j.optString("built"), stops, routes, fleet, metro)
         }
 
         /** Google encoded polyline → широты и долготы. */
@@ -301,7 +320,7 @@ object Routes {
             pending = false
             // После обновления приложения файл в APK может быть новее скачанного.
             saved?.takeIf { builtOf(it) > builtOf(bundled) }?.let { fresh ->
-                runCatching { Network.parse(fresh) { Fleet.parse(JSONObject(bundled).optJSONObject("fleet")) } }.getOrNull()
+                runCatching { Network.parse(fresh, JSONObject(bundled)) }.getOrNull()
             }
                 ?: Network.parse(bundled)
         }

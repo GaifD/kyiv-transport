@@ -18,7 +18,11 @@ import kotlin.math.hypot
  * У выбранной машины уже пройденная часть линии бледнее.
  */
 class RouteOverlay(mapView: MapView) : Overlay() {
-    class Item(val line: RouteLine, val color: Int, val passed: Double? = null)
+    class Item(
+        val line: RouteLine, val color: Int, val passed: Double? = null,
+        /** Линия метро целиком: без стрелок, поезда по ней идут в обе стороны. */
+        val twoWay: Boolean = false,
+    )
 
     var items: List<Item> = emptyList()
     var light = true
@@ -67,7 +71,7 @@ class RouteOverlay(mapView: MapView) : Overlay() {
                 for (i in k + 1 until n) lineTo(xs[i], ys[i])
             }
             drawLine(c, ahead, it.color, w)
-            drawChevrons(c, xs, ys, k, px, py, w)
+            if (!it.twoWay) drawChevrons(c, xs, ys, k, px, py, w)
         }
         taken.clear()
         for (it in items) drawStops(c, it, mapView)
@@ -125,7 +129,7 @@ class RouteOverlay(mapView: MapView) : Overlay() {
         for (i in order) {
             val s = stops.getOrNull(i) ?: continue
             val end = i == 0 || i == stops.lastIndex
-            if (!end && zoom < 12) continue
+            if (!end && zoom < 12 && !it.twoWay) continue
             geo.setCoords(s.lat, s.lon)
             mapView.projection.toPixels(geo, pt)
             val x = pt.x.toFloat()
@@ -137,7 +141,7 @@ class RouteOverlay(mapView: MapView) : Overlay() {
             stroke.color = if (past) 0xFF8792A2.toInt() else it.color
             stroke.strokeWidth = 2.5f * dens
             c.drawCircle(x, y, rr, stroke)
-            if (!past && (end || zoom >= 14.3)) label.draw(c, s.name, x + rr + 5 * dens, y, light, taken)
+            if (!past && (end || zoom >= if (it.twoWay) 12.5 else 14.3)) label.draw(c, s.name, x + rr + 5 * dens, y, light, taken, about = x)
         }
     }
 }

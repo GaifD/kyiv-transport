@@ -17,7 +17,7 @@ object Fake {
     /** По машине на каждые ~4 км каждого направления, стоят точно на линиях. */
     fun vehicles(nowSec: Long = System.currentTimeMillis() / 1000): List<Vehicle> {
         var n = 0
-        return net.routes.flatMap { r ->
+        return net.routes.filter { it.kind != Kind.METRO }.flatMap { r ->
             r.dirs.flatMap { l ->
                 generateSequence(900.0) { it + 4000 }.takeWhile { it < l.length - 200 }.map { m ->
                     val (la, lo) = l.pointAt(m)

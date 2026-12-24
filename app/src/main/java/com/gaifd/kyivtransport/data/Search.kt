@@ -14,7 +14,7 @@ class Search(private val net: Network) {
     fun find(query: String, lat: Double, lon: Double): Found {
         val q = words(query)
         if (q.isEmpty()) return Found(emptyList(), emptyList())
-        val number = query.trim().lowercase().replace(" ", "")
+        val number = query.trim().lowercase().replace(" ", "").replace('m', 'м')
         val routes = net.routes.filter { it.number.lowercase().startsWith(number) }
             .sortedWith(compareBy<RouteInfo> { !it.number.equals(number, true) }.thenBy(routeOrder) { it.number }.thenBy { it.kind.ordinal })
 

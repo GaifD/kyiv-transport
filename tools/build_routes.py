@@ -23,6 +23,7 @@ import urllib.request
 import zipfile
 
 from fleet import load as load_fleet
+from metro import load as load_metro
 from refine import refine
 
 GTFS_URL = "http://193.23.225.211:8002/export-gtfs-static"
@@ -342,10 +343,11 @@ def main():
     except Exception as e:
         log("Доработка не удалась — данные не меняем:", e)
         sys.exit(1)
-    old = json.load(gzip.open(OUT)).get("fleet") if os.path.exists(OUT) else None
-    fleet = load_fleet(old, log)
-    if fleet:
-        out["fleet"] = fleet
+    old = json.load(gzip.open(OUT)) if os.path.exists(OUT) else {}
+    for key, load in (("fleet", load_fleet), ("metro", load_metro)):
+        fresh = load(old.get(key), log)
+        if fresh:
+            out[key] = fresh
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     data = json.dumps(out, ensure_ascii=False, separators=(",", ":")).encode()
     with gzip.open(OUT, "wb", 9) as f:

@@ -5,7 +5,16 @@ enum class Kind(val code: Int, val title: String, val plural: String, val color:
     TRAM(1, "Трамвай", "Трамваи", 0xFFD93A40.toInt()),
     TROLLEY(2, "Троллейбус", "Троллейбусы", 0xFF2468E5.toInt()),
     BUS(3, "Автобус", "Автобусы", 0xFF0B7F5C.toInt()),
+    METRO(4, "Метро", "Метро", 0xFF3A4454.toInt()),
     OTHER(0, "Транспорт", "Другой транспорт", 0xFF66707A.toInt());
+
+    /** Цвет маршрута: у линий метро он свой. */
+    fun colorOf(route: String): Int = if (this != METRO) color else when (route) {
+        "М1" -> 0xFFD5202B.toInt()
+        "М2" -> 0xFF1F6FD0.toInt()
+        "М3" -> 0xFF0E8F4F.toInt()
+        else -> color
+    }
 
     companion object {
         fun fromCode(s: String?): Kind = when (s?.trim()?.firstOrNull()) {

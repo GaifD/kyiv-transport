@@ -24,6 +24,7 @@ class StopOverlay(mapView: MapView, private val onTap: (Stop?) -> Unit) : Overla
     private val dens = mapView.context.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val letter = mapPaint(mapView.context, 800).apply { textAlign = Paint.Align.CENTER }
     private val label = MapLabel(mapView.context)
     private val pt = Point()
     private val geo = GeoPoint(0.0, 0.0)
@@ -58,6 +59,7 @@ class StopOverlay(mapView: MapView, private val onTap: (Stop?) -> Unit) : Overla
                 stroke.color = if (light) 0xFF39455A.toInt() else 0xFFC3CEDE.toInt()
                 stroke.strokeWidth = (if (zoom >= NAMES) 2.5f else 1.75f) * dens
                 for (i in hits.indices) {
+                    if (hits[i].metro) { station(c, hits[i], hitX[i], hitY[i]); continue }
                     c.drawCircle(hitX[i], hitY[i], r, fill)
                     c.drawCircle(hitX[i], hitY[i], r, stroke)
                 }
@@ -84,6 +86,17 @@ class StopOverlay(mapView: MapView, private val onTap: (Stop?) -> Unit) : Overla
             c.drawCircle(x, y, 4f * dens, fill)
             label.draw(c, s.name, x + 18 * dens, y, light, null)
         }
+    }
+
+    private fun station(c: Canvas, s: Stop, x: Float, y: Float) {
+        val r = 10 * dens
+        letter.color = if (light) 0xFFFFFFFF.toInt() else 0xFF161B24.toInt()
+        c.drawCircle(x, y, r + 2 * dens, letter)
+        letter.color = s.serves.firstOrNull()?.route?.let { it.kind.colorOf(it.number) } ?: 0xFF3A4454.toInt()
+        c.drawCircle(x, y, r, letter)
+        letter.color = 0xFFFFFFFF.toInt()
+        letter.textSize = 12.5f * dens
+        c.drawText("М", x, y - (letter.descent() + letter.ascent()) / 2, letter)
     }
 
     override fun onSingleTapConfirmed(e: MotionEvent, mapView: MapView): Boolean {

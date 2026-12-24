@@ -7,6 +7,7 @@ import android.graphics.Point
 import android.graphics.RectF
 import android.os.SystemClock
 import android.view.MotionEvent
+import com.gaifd.kyivtransport.data.Kind
 import com.gaifd.kyivtransport.data.Vehicle
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
@@ -38,6 +39,8 @@ class VehicleOverlay(private val mapView: MapView, private val onTap: (Vehicle) 
         }
     var selectedId: String? = null
     var light = true
+    /** Свой цвет у выбранных маршрутов: ключ маршрута → цвет. */
+    var colors: Map<String, Int> = emptyMap()
 
     private var moves: Map<String, Move> = emptyMap()
     private val dens = mapView.context.resources.displayMetrics.density
@@ -67,7 +70,7 @@ class VehicleOverlay(private val mapView: MapView, private val onTap: (Vehicle) 
         val nowSec = System.currentTimeMillis() / 1000
         val now = SystemClock.uptimeMillis()
         // Мало машин (выбран маршрут) — номера видны и издалека.
-        val labels = zoom >= 13.5 || vehicles.size <= 40
+        val labels = zoom >= 13.5 || vehicles.size <= 40 && !(vehicles.isNotEmpty() && vehicles[0].kind == Kind.METRO && zoom < 12)
         val margin = 40 * dens
         hits.clear()
         var chosen: Vehicle? = null
@@ -75,15 +78,22 @@ class VehicleOverlay(private val mapView: MapView, private val onTap: (Vehicle) 
             val (la, lo) = place(v, now)
             geo.setCoords(la, lo)
             proj.toPixels(geo, pt)
-            val x = pt.x.toFloat()
-            val y = pt.y.toFloat()
+            var x = pt.x.toFloat()
+            var y = pt.y.toFloat()
+            val b = v.bearing
+            if (v.kind == Kind.METRO && b != null) {
+                // Туннели двух направлений на карте совпадают: разводим встречные поезда по своим сторонам.
+                val side = (if (labels) 9f else 6f) * dens
+                x += (Math.cos(Math.toRadians(b.toDouble())) * side).toFloat()
+                y += (Math.sin(Math.toRadians(b.toDouble())) * side).toFloat()
+            }
             if (x < -margin || y < -margin || x > c.width + margin || y > c.height + margin) return
             val n = hits.size
             if (n == hitX.size) { hitX = hitX.copyOf(n * 2); hitY = hitY.copyOf(n * 2) }
             hitX[n] = x; hitY[n] = y
             hits.add(v)
-            val stale = (v.ageSec(nowSec) ?: 0) > 300
-            if (labels || sel) pill(c, v, x, y, sel, stale) else dot(c, v, x, y, stale)
+            val stale = v.kind != Kind.METRO && (v.ageSec(nowSec) ?: 0) > 300
+            if (labels || sel) pill(c, v, x, y, sel, stale) else if (v.kind == Kind.METRO && b != null) arrow(c, v, x, y, b) else dot(c, v, x, y, stale)
         }
         for (v in vehicles) if (v.id == selectedId) chosen = v else one(v, false)
         chosen?.let { one(it, true) }
@@ -91,13 +101,31 @@ class VehicleOverlay(private val mapView: MapView, private val onTap: (Vehicle) 
     }
 
     private fun edge() = if (light) 0xFFFFFFFF.toInt() else 0xFF161B24.toInt()
-    private fun body(v: Vehicle, stale: Boolean) = if (stale) 0xFF7A8594.toInt() else v.kind.color
+    private fun body(v: Vehicle, stale: Boolean) = if (stale) 0xFF7A8594.toInt() else colors[v.routeKey] ?: v.kind.colorOf(v.route)
 
     private fun dot(c: Canvas, v: Vehicle, x: Float, y: Float, stale: Boolean) {
         fill.color = edge()
         c.drawCircle(x, y, 5.5f * dens, fill)
         fill.color = body(v, stale)
         c.drawCircle(x, y, 4 * dens, fill)
+    }
+
+    /** Поезд издалека: стрелка по ходу. */
+    private fun arrow(c: Canvas, v: Vehicle, x: Float, y: Float, course: Float) {
+        c.save()
+        c.rotate(course, x, y)
+        for (pass in 0..1) {
+            fill.color = if (pass == 0) edge() else body(v, false)
+            val k = (if (pass == 0) 7.6f else 5.4f) * dens
+            nose.reset()
+            nose.moveTo(x, y - k * 1.25f)
+            nose.lineTo(x + k, y + k)
+            nose.lineTo(x, y + k * 0.55f)
+            nose.lineTo(x - k, y + k)
+            nose.close()
+            c.drawPath(nose, fill)
+        }
+        c.restore()
     }
 
     private fun pill(c: Canvas, v: Vehicle, x: Float, y: Float, sel: Boolean, stale: Boolean) {

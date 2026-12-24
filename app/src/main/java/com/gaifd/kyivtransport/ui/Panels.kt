@@ -28,9 +28,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,7 +77,8 @@ class Env(
     val openVehicle: (String) -> Unit,
     val toggleRoute: (String) -> Unit,
     val toggleStop: (Stop) -> Unit,
-    /** Закончили отмечать свои маршруты. */
+    val setRoutes: (Set<String>) -> Unit,
+    /** Показать на карте только отмеченные маршруты. */
     val picked: () -> Unit,
     val close: () -> Unit,
     val bottomPadding: PaddingValues,
@@ -96,10 +102,13 @@ fun HomePanel(env: Env, tab: Int, onTab: (Int) -> Unit, here: Pair<Double, Doubl
                 }
             }
             1 -> Favorites(env, net)
-            else -> AllRoutes(env, net, pickable = true)
+            else -> RoutePicker(env, net)
         }
     }
 }
+
+/** Что написать под названием остановки. */
+private fun stopLine(s: Stop): String? = if (s.metro) "станция метро" else s.toward?.let { "в сторону: $it" }
 
 /** Остановка со списком ближайших прибытий. */
 @Composable
@@ -109,7 +118,7 @@ fun StopRow(env: Env, stop: Stop, distance: String?) {
     }
     Column(Modifier.fillMaxWidth().clickable { env.openStop(stop) }.padding(horizontal = 20.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.Top) {
-            TwoLines(stop.name, stop.toward?.let { "в сторону: $it" }, Modifier.weight(1f))
+            TwoLines(stop.name, stopLine(stop), Modifier.weight(1f))
             if (distance != null) {
                 Spacer(Modifier.width(12.dp))
                 Text(distance, fontSize = 13.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = C.muted)
@@ -165,8 +174,7 @@ private fun Favorites(env: Env, net: Network) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AllRoutes(env: Env, net: Network, pickable: Boolean = false) {
-    var picking by remember { mutableStateOf(false) }
+fun AllRoutes(env: Env, net: Network) {
     val live = remember(env.vehicles) { env.vehicles.groupingBy { it.routeKey.lowercase() }.eachCount() }
     // Город иногда показывает машины на маршрутах, которых нет в его же списке, — их тоже даём.
     val byKind = remember(net, live) {
@@ -176,23 +184,6 @@ fun AllRoutes(env: Env, net: Network, pickable: Boolean = false) {
         (known + extra).distinct().groupBy { it.kind }.mapValues { (_, l) -> l.sortedWith(compareBy(routeOrder) { it.route }) }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = env.bottomPadding) {
-        if (pickable) item(key = "pick") {
-            Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (picking) "Отметьте свои маршруты" + (if (env.favRoutes.isEmpty()) "" else ": ${env.favRoutes.size}")
-                    else "Можно следить только за своими",
-                    Modifier.weight(1f), fontSize = 14.sp, color = C.muted,
-                )
-                Text(
-                    if (picking) "Готово" else "Выбрать",
-                    Modifier.clip(RoundedCornerShape(12.dp)).background(C.ink).clickable {
-                        picking = !picking
-                        if (!picking) env.picked()
-                    }.padding(horizontal = 16.dp, vertical = 12.dp),
-                    color = C.onInk, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold,
-                )
-            }
-        }
         for (k in Kind.entries) {
             val list = byKind[k] ?: continue
             item(key = k) {
@@ -205,16 +196,13 @@ fun AllRoutes(env: Env, net: Network, pickable: Boolean = false) {
                     for (r in list) RouteBadge(
                         r.kind, r.route,
                         Modifier.clip(RoundedCornerShape(8.dp))
-                            .clickable { if (picking) env.toggleRoute(r.key) else env.openRoute(r.key, 0) }
-                            .then(if (picking && r.key in env.favRoutes) Modifier.border(3.dp, C.sun, RoundedCornerShape(8.dp)) else Modifier)
-                            .heightIn(min = 40.dp),
-                        // При выборе бледные — не отмеченные, иначе — те, где сейчас никого.
-                        idle = if (picking) r.key !in env.favRoutes else live.isNotEmpty() && r.key.lowercase() !in live,
+                            .clickable { env.openRoute(r.key, 0) }.heightIn(min = 40.dp),
+                        idle = live.isNotEmpty() && r.key.lowercase() !in live,
                     )
                 }
             }
         }
-        if (live.isNotEmpty() && !picking) item { Note("Бледные — сейчас на линии никого нет.") }
+        if (live.isNotEmpty()) item { Note("Бледные — сейчас на линии никого нет.") }
     }
 }
 
@@ -236,7 +224,7 @@ fun StopPanel(env: Env, stop: Stop) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = env.bottomPadding) {
         item {
             Row(Modifier.padding(start = 20.dp, end = 8.dp)) {
-                TwoLines(stop.name, stop.toward?.let { "в сторону: $it" }, Modifier.weight(1f).padding(top = 6.dp), titleSize = 20)
+                TwoLines(stop.name, stopLine(stop), Modifier.weight(1f).padding(top = 6.dp), titleSize = 20)
                 StarButton(stop.key in env.favStops) { env.toggleStop(stop) }
                 PlainButton(Icons.Filled.Close, "Закрыть", onClick = env.close)
             }
@@ -252,11 +240,17 @@ fun StopPanel(env: Env, stop: Stop) {
             }
         }
         if (groups.isEmpty()) item {
-            Note(env.trouble ?: "В ближайший час сюда никто не едет, судя по данным города.")
+            Note(
+                if (stop.metro) stop.serves.firstNotNullOfOrNull { s -> env.net?.metro?.line(s.route.number)?.note } ?: "Поездов сейчас нет: метро закрыто."
+                else env.trouble ?: "В ближайший час сюда никто не едет, судя по данным города.",
+            )
         }
         items(groups) { g -> ArrivalRow(env, g) }
         if (groups.isNotEmpty()) item {
-            Note("Время примерное: считаем по положению машин, расписания город в реальном времени не отдаёт.")
+            Note(
+                if (stop.metro) "Время расчётное, по интервалам движения: поезд может прийти на пару минут раньше или позже."
+                else "Время примерное: считаем по положению машин, расписания город в реальном времени не отдаёт.",
+            )
         }
         if (silent.isNotEmpty()) {
             item { SectionTitle("Останавливаются, но сейчас не едут") }
@@ -279,14 +273,18 @@ private fun ArrivalRow(env: Env, group: List<Arrival>) {
     val a = group.first()
     val v = a.track.vehicle
     Row(
-        Modifier.fillMaxWidth().clickable { env.openVehicle(v.id) }.heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth()
+            // Поезд, который ещё не вышел на линию, на карте не показать — открываем саму линию.
+            .clickable { if (env.arrivals.track(v.id) != null) env.openVehicle(v.id) else env.openRoute(a.track.route.key, a.track.line.dir) }
+            .heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RouteBadge(v.kind, v.route)
         Spacer(Modifier.width(14.dp))
         TwoLines(
             a.track.line.head,
-            if (a.stopsLeft == 0) "следующая остановка" else "ещё ${plural(a.stopsLeft, "остановка", "остановки", "остановок")} до этой",
+            if (a.track.due != null) a.track.route.name.substringBefore(':') + " линия"
+            else if (a.stopsLeft == 0) "следующая остановка" else "ещё ${plural(a.stopsLeft, "остановка", "остановки", "остановок")} до этой",
             Modifier.weight(1f),
         )
         Spacer(Modifier.width(12.dp))
@@ -315,7 +313,11 @@ fun RoutePanel(env: Env, key: String, dir: Int, onDir: (Int) -> Unit) {
                 Spacer(Modifier.width(14.dp))
                 TwoLines(
                     ref.kind.title,
-                    if (count > 0) "${plural(count, "машина", "машины", "машин")} на линии" else env.trouble ?: "сейчас никого на линии",
+                    when {
+                        ref.kind == Kind.METRO -> if (count > 0) plural(count, "поезд", "поезда", "поездов") + " по графику" else "сейчас закрыта"
+                        count > 0 -> "${plural(count, "машина", "машины", "машин")} на линии"
+                        else -> env.trouble ?: "сейчас никого на линии"
+                    },
                     Modifier.weight(1f),
                 )
                 StarButton(key in env.favRoutes) { env.toggleRoute(key) }
@@ -326,6 +328,7 @@ fun RoutePanel(env: Env, key: String, dir: Int, onDir: (Int) -> Unit) {
                 info.dirs.map { "→ ${it.head}" }, info.dirs.indexOf(line), Modifier.padding(horizontal = 16.dp),
             ) { onDir(info.dirs[it].dir) }
             Spacer(Modifier.height(8.dp))
+            if (ref.kind == Kind.METRO) env.net?.metro?.line(ref.route)?.note?.let { Note(it) }
         }
         if (line == null) {
             item { Note("Город не отдаёт линию и остановки этого маршрута. Машины видны на карте.") }
@@ -333,8 +336,8 @@ fun RoutePanel(env: Env, key: String, dir: Int, onDir: (Int) -> Unit) {
             // Машины — между остановками, к той, что у них следующая.
             val before = env.arrivals.onLine(line).groupBy { line.nextStop(it.meters) ?: line.stops.lastIndex }
             itemsIndexed(line.stops) { i, s ->
-                before[i]?.sortedBy { it.meters }?.forEach { t -> OnWay(env, t, ref.kind) }
-                TimelineRow(s, i, line, ref.kind, null) { env.openStop(s) }
+                before[i]?.sortedBy { it.meters }?.forEach { t -> OnWay(env, t) }
+                TimelineRow(s, i, line, Color(ref.kind.colorOf(ref.route)), null) { env.openStop(s) }
             }
         }
     }
@@ -342,9 +345,10 @@ fun RoutePanel(env: Env, key: String, dir: Int, onDir: (Int) -> Unit) {
 
 /** Машина на перегоне между остановками. */
 @Composable
-private fun OnWay(env: Env, t: Track, kind: Kind) {
+private fun OnWay(env: Env, t: Track) {
+    val kind = t.vehicle.kind
     Row(
-        Modifier.fillMaxWidth().clickable { env.openVehicle(t.vehicle.id) }.rail(Color(kind.color), first = false, last = false, dot = false)
+        Modifier.fillMaxWidth().clickable { env.openVehicle(t.vehicle.id) }.rail(Color(kind.colorOf(t.vehicle.route)), first = false, last = false, dot = false)
             .heightIn(min = 44.dp).padding(start = 12.dp, end = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -356,8 +360,8 @@ private fun OnWay(env: Env, t: Track, kind: Kind) {
 
 private fun vehicleLine(v: Vehicle, nowSec: Long) = listOfNotNull(
     v.board?.let { "борт $it" },
-    v.speedKmh?.let { "${it.toInt()} км/ч" },
-    v.ageSec(nowSec)?.let { "${ago(it)} назад" },
+    v.speedKmh?.let { if (v.kind == Kind.METRO && it == 0f) "стоит на станции" else "${it.toInt()} км/ч" },
+    if (v.kind == Kind.METRO) "по графику" else v.ageSec(nowSec)?.let { "${ago(it)} назад" },
 ).joinToString(" · ")
 
 /** Вертикальная линия маршрута слева с кружком остановки. */
@@ -373,10 +377,10 @@ private fun Modifier.rail(color: Color, first: Boolean, last: Boolean, dot: Bool
 }
 
 @Composable
-private fun TimelineRow(stop: Stop, i: Int, line: RouteLine, kind: Kind, eta: Arrival?, first: Boolean = i == 0, onClick: () -> Unit) {
+private fun TimelineRow(stop: Stop, i: Int, line: RouteLine, color: Color, eta: Arrival?, first: Boolean = i == 0, onClick: () -> Unit) {
     val end = i == 0 || i == line.stops.lastIndex
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).rail(Color(kind.color), first, i == line.stops.lastIndex, true)
+        Modifier.fillMaxWidth().clickable(onClick = onClick).rail(color, first, i == line.stops.lastIndex, true)
             .heightIn(min = 46.dp).padding(start = 82.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -390,45 +394,95 @@ private fun TimelineRow(stop: Stop, i: Int, line: RouteLine, kind: Kind, eta: Ar
 
 // ─────────────────────────── Машина ───────────────────────────
 
-/** «МАЗ-215 · 2020» и чем эта машина удобна. */
+/** Рамка с бортовым номером, модель и чем эта машина удобна. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ModelLine(m: Model) {
+private fun ModelLine(board: String?, m: Model?) {
+    if (board == null && m == null) return
     FlowRow(
-        Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier.padding(start = 20.dp, end = 16.dp, top = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
-            listOfNotNull(m.name, m.year?.toString()).joinToString(" · "),
-            Modifier.align(Alignment.CenterVertically).padding(end = 4.dp), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
+        if (board != null) Text(
+            board, Modifier.align(Alignment.CenterVertically).border(1.5.dp, C.text, RoundedCornerShape(7.dp)).padding(horizontal = 9.dp, vertical = 3.dp)
+                .semantics { contentDescription = "Борт $board" },
+            fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
         )
-        if (m.lowFloor) Tag("низкий пол")
-        if (m.articulated) Tag("гармошка")
+        if (m != null) {
+            Text(
+                listOfNotNull(m.name, m.year?.toString()).joinToString(" · "),
+                Modifier.align(Alignment.CenterVertically).padding(horizontal = 2.dp), fontSize = 14.5.sp, fontWeight = FontWeight.ExtraBold,
+            )
+            if (m.lowFloor) Tag("низкий пол")
+            if (m.articulated) Tag("гармошка")
+        }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FlowRowScope.Tag(text: String) = Text(
-    text, Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(8.dp)).background(C.sunken).padding(horizontal = 9.dp, vertical = 4.dp),
-    fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+    text, Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(8.dp)).background(C.sunken).padding(horizontal = 7.dp, vertical = 4.dp),
+    fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1,
 )
+
+/** Номер маршрута и рядом — куда смотрит машина и как быстро едет. */
+@Composable
+private fun VehicleHead(v: Vehicle, onRoute: () -> Unit, onClose: () -> Unit) {
+    Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1.15f).height(64.dp).clip(RoundedCornerShape(16.dp)).background(Color(v.kind.colorOf(v.route)))
+                .clickable(onClick = onRoute).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+        ) {
+            if (v.kind != Kind.METRO) {
+                Icon(Ic.of(v.kind), null, tint = Color.White, modifier = Modifier.size(28.dp))
+                Spacer(Modifier.width(8.dp))
+            }
+            Column {
+                Text(v.route, color = Color.White, fontSize = 25.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                Text(v.kind.title, color = Color.White, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Row(
+            Modifier.weight(1f).height(64.dp).clip(RoundedCornerShape(16.dp)).background(C.sunken).padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+        ) {
+            v.bearing?.let {
+                Icon(Ic.Heading, "Курс ${it.toInt()}°", tint = C.text, modifier = Modifier.size(26.dp).rotate(it))
+                Spacer(Modifier.width(8.dp))
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(v.speedKmh?.toInt()?.toString() ?: "—", fontSize = 25.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                Text("км/ч", fontSize = 12.sp, lineHeight = 14.sp, color = C.muted, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        PlainButton(Icons.Filled.Close, "Закрыть", onClick = onClose)
+    }
+}
 
 @Composable
 fun VehiclePanel(env: Env, v: Vehicle) {
     val t = env.arrivals.track(v.id)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = env.bottomPadding) {
         item {
-            Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                RouteBadge(v.kind, v.route, big = true)
-                Spacer(Modifier.width(14.dp))
-                TwoLines(
-                    t?.line?.head?.let { "→ $it" } ?: "${v.kind.title} ${v.route}",
-                    vehicleLine(v, env.nowSec), Modifier.weight(1f), titleSize = 17,
+            VehicleHead(v, { env.openRoute(v.routeKey, t?.line?.dir ?: 0) }, env.close)
+            ModelLine(v.board, env.net?.fleet?.of(v))
+            Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    t?.line?.head?.let { "→ $it" } ?: "не на своём маршруте", Modifier.weight(1f),
+                    fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                PlainButton(Icons.Filled.Close, "Закрыть", onClick = env.close)
+                Spacer(Modifier.width(10.dp))
+                val sec = v.ageSec(env.nowSec)
+                val fresh = v.kind == Kind.METRO || (sec ?: 0) <= 120
+                val label = if (v.kind == Kind.METRO) "по графику" else sec?.let { "${ago(it)} назад" }
+                if (label != null) Text(
+                    label, Modifier.clip(CircleShape).background(if (fresh) C.sunken else C.warnBg).padding(horizontal = 11.dp, vertical = 5.dp),
+                    fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = if (fresh) C.muted else C.warn, maxLines = 1,
+                )
             }
-            env.net?.fleet?.of(v)?.let { ModelLine(it) }
             val age = v.ageSec(env.nowSec) ?: 0
             if (age > 300) Text(
                 "Машина не выходила на связь ${ago(age)} — сейчас она может быть в другом месте.",
@@ -452,7 +506,7 @@ fun VehiclePanel(env: Env, v: Vehicle) {
                 val rest = t.line.stops.drop(from)
                 itemsIndexed(rest) { k, s ->
                     val i = from + k
-                    TimelineRow(s, i, t.line, v.kind, env.arrivals.eta(t, i, env.nowSec), first = k == 0) { env.openStop(s) }
+                    TimelineRow(s, i, t.line, Color(v.kind.colorOf(v.route)), env.arrivals.eta(t, i, env.nowSec), first = k == 0) { env.openStop(s) }
                 }
             }
         }

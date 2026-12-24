@@ -46,7 +46,7 @@ fun RouteBadge(kind: Kind, number: String, modifier: Modifier = Modifier, big: B
         modifier
             .alpha(if (idle) 0.45f else 1f)
             .clip(RoundedCornerShape(if (big) 12.dp else 8.dp))
-            .background(Color(kind.color))
+            .background(Color(kind.colorOf(number)))
             .heightIn(min = if (big) 44.dp else 30.dp)
             .widthIn(min = if (big) 76.dp else 58.dp)
             .padding(horizontal = if (big) 10.dp else 7.dp)
@@ -54,8 +54,11 @@ fun RouteBadge(kind: Kind, number: String, modifier: Modifier = Modifier, big: B
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        Icon(Ic.of(kind), null, tint = Color.White, modifier = Modifier.size(if (big) 22.dp else 16.dp))
-        Spacer(Modifier.width(if (big) 6.dp else 4.dp))
+        // «М1» и без значка понятно, что метро.
+        if (kind != Kind.METRO) {
+            Icon(Ic.of(kind), null, tint = Color.White, modifier = Modifier.size(if (big) 22.dp else 16.dp))
+            Spacer(Modifier.width(if (big) 6.dp else 4.dp))
+        }
         Text(number, color = Color.White, fontSize = if (big) 22.sp else 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
     }
 }

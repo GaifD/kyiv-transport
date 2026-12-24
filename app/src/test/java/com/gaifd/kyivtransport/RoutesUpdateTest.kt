@@ -61,7 +61,7 @@ class RoutesUpdateTest {
     /** Скачанный файл мог быть собран до появления моделей — тогда они берутся из приложения. */
     @Test fun modelsSurviveOldFormat() {
         Routes.reset(ctx)
-        val old = org.json.JSONObject(text).apply { remove("fleet") }
+        val old = org.json.JSONObject(text).apply { remove("fleet"); remove("metro") }
         // Порядок полей в файле важен для даты, поэтому режем текст, а не сохраняем JSON заново.
         val cut = text.substring(0, text.indexOf(",\"fleet\":")) + "}"
         assertEquals(old.length(), org.json.JSONObject(cut).length())
@@ -69,6 +69,7 @@ class RoutesUpdateTest {
         val net = reload()
         assertEquals("2099-01-01", net.built)
         assertEquals(Fake.net.fleet.size, net.fleet.size)
+        assertEquals(3, net.metro!!.lines.size)
     }
 
     @Test fun olderOrBrokenSavedFileIsIgnored() {

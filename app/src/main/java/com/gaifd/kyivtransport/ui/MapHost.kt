@@ -65,6 +65,7 @@ class MapContent(
     val selectedStop: Stop? = null,
     /** Показан маршрут — чужие остановки не рисуем. */
     val routeStops: Set<Stop>? = null,
+    val colors: Map<String, Int> = emptyMap(),
 )
 
 @Composable
@@ -93,10 +94,10 @@ fun MapHost(
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             isTilesScaledToDpi = true
-            minZoomLevel = 10.0
+            minZoomLevel = 9.0
             maxZoomLevel = 19.5
             // Не даём улететь далеко от Киева.
-            setScrollableAreaLimitDouble(BoundingBox(50.80, 31.15, 50.15, 29.95))
+            setScrollableAreaLimitDouble(BoundingBox(51.00, 31.45, 49.75, 29.65))
             addMapListener(DelayedMapListener(object : MapListener {
                 override fun onScroll(event: ScrollEvent?): Boolean { moved(); return false }
                 override fun onZoom(event: ZoomEvent?): Boolean { moved(); return false }
@@ -152,6 +153,7 @@ fun MapHost(
             stops.selected = content.selectedStop
             stops.only = content.routeStops
             stops.light = lightInk
+            vehicles.colors = content.colors
             vehicles.vehicles = content.vehicles
             vehicles.selectedId = content.selectedVehicle
             vehicles.light = lightInk

@@ -25,11 +25,13 @@ class MapLabel(ctx: Context) {
         strokeWidth = 4 * dens
     }
 
-    /** Рисует слева направо от x; taken — уже занятые места: если подпись их задевает, пропускаем. */
-    fun draw(c: Canvas, s: String, x: Float, y: Float, light: Boolean, taken: MutableList<RectF>?) {
+    /** Рисует слева направо от x, а если не влезает на экран — слева от точки about; taken — уже занятые места: если подпись их задевает, пропускаем. */
+    fun draw(c: Canvas, s: String, from: Float, y: Float, light: Boolean, taken: MutableList<RectF>?, about: Float = from) {
         val shown = if (s.length > 34) s.take(32).trimEnd() + "…" else s
+        val w = text.measureText(shown)
+        val x = if (about < from && from + w > c.width) 2 * about - from - w else from
         if (taken != null) {
-            val r = RectF(x, y - 9 * dens, x + text.measureText(shown), y + 9 * dens)
+            val r = RectF(x, y - 9 * dens, x + w, y + 9 * dens)
             if (taken.any { RectF.intersects(it, r) }) return
             taken.add(r)
         }

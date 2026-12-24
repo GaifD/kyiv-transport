@@ -67,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -78,9 +79,11 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import com.gaifd.kyivtransport.data.Arrivals
 import com.gaifd.kyivtransport.data.Kind
 import com.gaifd.kyivtransport.data.Live
+import com.gaifd.kyivtransport.data.Metro
 import com.gaifd.kyivtransport.data.Prefs
 import com.gaifd.kyivtransport.data.Routes
 import com.gaifd.kyivtransport.data.Stop
+import com.gaifd.kyivtransport.data.Track
 import com.gaifd.kyivtransport.data.Updater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -94,6 +97,7 @@ import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 /** Что открыто на нижней панели. */
 sealed interface Panel {
     data object Home : Panel
+    data object Metro : Panel
     data class OfStop(val stop: Stop) : Panel
     data class OfRoute(val key: String, val dir: Int) : Panel
     data class OfVehicle(val id: String) : Panel
@@ -101,7 +105,7 @@ sealed interface Panel {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
+fun AppScreen(prefs: Prefs, theme: Int, clock: () -> Long = System::currentTimeMillis, onTheme: (Int) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -132,15 +136,28 @@ fun AppScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
     val panel = stack.last()
 
     // Часы для «N с назад» и прогноза.
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
+    var now by remember { mutableLongStateOf(clock()) }
+    LaunchedEffect(Unit) { while (true) { delay(1000); now = clock() } }
     val nowSec = now / 1000
 
-    val arrivals by produceState(Arrivals(emptyList()), live.vehicles, net) {
+    val tracks by produceState(emptyList<Track>(), live.vehicles, net) {
         val n = net ?: return@produceState
         val list = live.vehicles
-        value = withContext(Dispatchers.Default) { Arrivals(list.mapNotNull { n.locate(it) }) }
+        value = withContext(Dispatchers.Default) { list.mapNotNull { n.locate(it) } }
     }
+    // Поезда метро считаем по часам: каждую секунду, когда на них смотрят, иначе — изредка, для прибытий на станции.
+    val watching = when (panel) {
+        Panel.Home -> onlyMine && favRoutes.any { it.startsWith("${Kind.METRO.code}:") }
+        Panel.Metro -> true
+        is Panel.OfStop -> panel.stop.metro
+        is Panel.OfRoute -> panel.key.startsWith("${Kind.METRO.code}:")
+        is Panel.OfVehicle -> Metro.isTrain(panel.id)
+    }
+    val trains = remember(net, if (watching) nowSec else nowSec / 10) { net?.metro?.at(nowSec) }
+    val arrivals = remember(tracks, trains) { Arrivals(tracks + trains?.running.orEmpty(), trains?.waiting.orEmpty()) }
+    val everyone = remember(live.vehicles, trains) { live.vehicles + trains?.running.orEmpty().map { it.vehicle } }
+    var metroLines by remember { mutableStateOf(prefs.metroLines) }
+    val colors = remember(favRoutes) { mineColors(favRoutes) }
 
     val scaffold = rememberBottomSheetScaffoldState()
     val sheet = scaffold.bottomSheetState
@@ -148,9 +165,10 @@ fun AppScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val peek = navBar + when (panel) {
         Panel.Home -> 270.dp
+        Panel.Metro -> 300.dp
         is Panel.OfStop -> 330.dp
         is Panel.OfRoute -> 300.dp
-        is Panel.OfVehicle -> 270.dp
+        is Panel.OfVehicle -> 300.dp
     }
     SideEffect {
         camera?.top = with(density) { (statusBar + 72.dp).roundToPx() }
@@ -188,8 +206,11 @@ fun AppScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
         val pad = with(density) { 36.dp.roundToPx() }
         when (panel) {
             Panel.Home -> {}
+            Panel.Metro -> cam.fit(
+                net?.metro?.lines.orEmpty().filter { it.route.number in metroLines }.flatMap { l -> l.route.dirs[0].stops.map { it.lat to it.lon } }, pad + pad / 2,
+            )
             is Panel.OfStop -> cam.go(panel.stop.lat, panel.stop.lon, mv.zoomLevelDouble.coerceIn(15.5, 17.5))
-            is Panel.OfVehicle -> live.vehicles.firstOrNull { it.id == panel.id }?.let {
+            is Panel.OfVehicle -> everyone.firstOrNull { it.id == panel.id }?.let {
                 cam.go(it.lat, it.lon, mv.zoomLevelDouble.coerceIn(14.5, 17.5))
             }
             is Panel.OfRoute -> {
@@ -245,30 +266,40 @@ fun AppScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
     }
 
     val env = Env(
-        net = net, vehicles = live.vehicles, arrivals = arrivals, nowSec = nowSec,
+        net = net, vehicles = everyone, arrivals = arrivals, nowSec = nowSec,
         favRoutes = favRoutes, favStops = favStops, trouble = trouble,
         openStop = { open(Panel.OfStop(it)) },
         openRoute = { k, d -> open(Panel.OfRoute(k, d)) },
         openVehicle = { open(Panel.OfVehicle(it)) },
         toggleRoute = { k -> favRoutes = if (k in favRoutes) favRoutes - k else favRoutes + k; prefs.favorites = favRoutes },
         toggleStop = { s -> favStops = if (s.key in favStops) favStops - s.key else favStops + s.key; prefs.favoriteStops = favStops },
-        picked = { onlyMine = favRoutes.isNotEmpty(); prefs.onlyMine = onlyMine },
+        setRoutes = { favRoutes = it; prefs.favorites = it; if (it.isEmpty()) { onlyMine = false; prefs.onlyMine = false } },
+        picked = { onlyMine = favRoutes.isNotEmpty(); prefs.onlyMine = onlyMine; scope.launch { sheet.partialExpand() } },
         close = { home() },
         bottomPadding = PaddingValues(bottom = navBar + 24.dp),
     )
 
-    val content = remember(panel, live.vehicles, arrivals, net, hidden, onlyMine, favRoutes) {
-        val all = live.vehicles
+    val content = remember(panel, everyone, arrivals, net, hidden, onlyMine, favRoutes, metroLines) {
+        val all = everyone
         val stops = net?.served.orEmpty()
         when (panel) {
             Panel.Home -> MapContent(
                 // Свои маршруты показываем все, даже если их вид транспорта скрыт. Избранных нет — фильтр не действует.
                 if (onlyMine && favRoutes.isNotEmpty()) all.filter { it.routeKey in favRoutes }
-                else all.filter { it.kind.code.toString() !in hidden },
-                stops,
+                // Поезда метро — расчётные, среди настоящих машин их не показываем: для них есть режим «Метро».
+                else all.filter { it.kind != Kind.METRO && it.kind.code.toString() !in hidden },
+                stops, colors = if (onlyMine) colors else emptyMap(),
             )
+            Panel.Metro -> {
+                val shown = net?.metro?.lines.orEmpty().filter { it.route.number in metroLines }
+                MapContent(
+                    all.filter { it.kind == Kind.METRO && it.route in metroLines }, stops,
+                    shown.map { RouteOverlay.Item(it.route.dirs[0], Kind.METRO.colorOf(it.route.number), twoWay = true) },
+                    routeStops = shown.flatMap { it.route.dirs[0].stops }.toSet(),
+                )
+            }
             is Panel.OfStop -> {
-                val coming = arrivals.at(panel.stop, System.currentTimeMillis() / 1000).map { it.track.vehicle }.distinctBy { it.id }
+                val coming = arrivals.at(panel.stop, clock() / 1000).map { it.track.vehicle }.filter { arrivals.track(it.id) != null }.distinctBy { it.id }
                 MapContent(coming, stops, selectedStop = panel.stop)
             }
             is Panel.OfRoute -> {
@@ -278,7 +309,7 @@ fun AppScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
                     v.routeKey.equals(panel.key, true) && (line == null || arrivals.track(v.id).let { it == null || it.line === line })
                 }
                 MapContent(
-                    mine, stops, line?.let { listOf(RouteOverlay.Item(it, r.kind.color)) }.orEmpty(),
+                    mine, stops, line?.let { listOf(RouteOverlay.Item(it, r.kind.colorOf(r.number))) }.orEmpty(),
                     routeStops = line?.stops?.toSet(),
                 )
             }
@@ -287,7 +318,7 @@ fun AppScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
                 val me = all.firstOrNull { it.id == panel.id }
                 val mine = if (t != null) arrivals.onLine(t.line).map { it.vehicle } else listOfNotNull(me)
                 MapContent(
-                    mine, stops, t?.let { listOf(RouteOverlay.Item(it.line, it.route.kind.color, it.meters)) }.orEmpty(),
+                    mine, stops, t?.let { listOf(RouteOverlay.Item(it.line, it.route.kind.colorOf(it.route.number), it.meters)) }.orEmpty(),
                     selectedVehicle = panel.id, routeStops = t?.line?.stops?.toSet(),
                 )
             }
@@ -309,12 +340,17 @@ fun AppScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
                     // Своя прокрутка у каждой панели.
                     key(panel.let { if (it is Panel.OfRoute) it.key else it }) {
                         when (panel) {
-                            Panel.Home -> HomePanel(env, tab, { tab = it }, here)
+                            Panel.Home -> HomePanel(env, tab, { tab = it; if (it == 2) scope.launch { sheet.expand() } }, here)
+                            Panel.Metro -> MetroPanel(env, metroLines) { n ->
+                                metroLines = if (n in metroLines) metroLines - n else metroLines + n
+                                prefs.metroLines = metroLines
+                            }
                             is Panel.OfStop -> StopPanel(env, panel.stop)
                             is Panel.OfRoute -> RoutePanel(env, panel.key, panel.dir) { open(Panel.OfRoute(panel.key, it)) }
                             is Panel.OfVehicle -> {
-                                val v = live.vehicles.firstOrNull { it.id == panel.id }
-                                if (v != null) VehiclePanel(env, v) else Note("Машина пропала из данных города — ушла с линии или потеряла связь.")
+                                val v = everyone.firstOrNull { it.id == panel.id }
+                                if (v != null) VehiclePanel(env, v) else if (Metro.isTrain(panel.id)) Note("Поезд дошёл до конечной.")
+                                else Note("Машина пропала из данных города — ушла с линии или потеряла связь.")
                             }
                         }
                     }
@@ -355,9 +391,9 @@ fun AppScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
                         UpdateCard(update) { update.release()?.let { skipped = it.code; prefs.skippedVersion = it.code } }
                     }
                     if (panel == Panel.Home) KindFilter(live.vehicles.groupingBy { it.kind }.eachCount(), hidden,
-                        mine = onlyMine && favRoutes.isNotEmpty(),
+                        mine = onlyMine && favRoutes.isNotEmpty(), onMetro = { open(Panel.Metro) },
                         onMine = {
-                            if (favRoutes.isEmpty()) { tab = 2; toast("Нажмите «Выбрать» и отметьте свои маршруты") }
+                            if (favRoutes.isEmpty()) { tab = 2; toast("Отметьте свои маршруты галочками"); scope.launch { sheet.expand() } }
                             else { onlyMine = !onlyMine; prefs.onlyMine = onlyMine }
                         },
                     ) { code ->
@@ -366,6 +402,10 @@ fun AppScreen(prefs: Prefs, theme: Int, onTheme: (Int) -> Unit) {
                         hidden = if (code in hidden) hidden - code else hidden + code
                         prefs.hiddenKinds = hidden
                     }
+                    if (panel == Panel.Home && onlyMine && favRoutes.isNotEmpty()) MineStrip(
+                        favRoutes, colors, everyone, (LocalConfiguration.current.screenHeightDp.dp - peek - 230.dp).coerceAtLeast(110.dp),
+                        Modifier.align(Alignment.End),
+                    ) { open(Panel.OfRoute(it, 0)) }
                 }
 
                 Row(
@@ -420,14 +460,14 @@ private fun SearchBar(onSearch: () -> Unit, onSettings: () -> Unit) {
 
 /** Какие виды транспорта показывать на карте. */
 @Composable
-private fun KindFilter(counts: Map<Kind, Int>, hidden: Set<String>, mine: Boolean, onMine: () -> Unit, onToggle: (String) -> Unit) {
+private fun KindFilter(counts: Map<Kind, Int>, hidden: Set<String>, mine: Boolean, onMetro: () -> Unit, onMine: () -> Unit, onToggle: (String) -> Unit) {
     Row(
         Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
             Modifier.shadow(4.dp, CircleShape).clip(CircleShape).background(if (mine) C.sun else C.surface)
-                .clickable(onClick = onMine).heightIn(min = 40.dp).padding(horizontal = 14.dp),
+                .clickable(onClick = onMine).heightIn(min = 40.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val ink = if (mine) Color(0xFF141A24) else C.muted
@@ -435,12 +475,19 @@ private fun KindFilter(counts: Map<Kind, Int>, hidden: Set<String>, mine: Boolea
             Spacer(Modifier.width(6.dp))
             Text("Мои", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = ink)
         }
+        Row(
+            Modifier.shadow(4.dp, CircleShape).clip(CircleShape).background(C.surface)
+                .clickable(onClick = onMetro).heightIn(min = 40.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Ic.Metro, "Метро", tint = C.text, modifier = Modifier.size(20.dp))
+        }
         for (k in listOf(Kind.TRAM, Kind.TROLLEY, Kind.BUS)) {
             val code = k.code.toString()
             val on = !mine && code !in hidden
             Row(
                 Modifier.shadow(4.dp, CircleShape).clip(CircleShape).background(if (on) Color(k.color) else C.surface)
-                    .clickable { onToggle(code) }.heightIn(min = 40.dp).padding(horizontal = 14.dp),
+                    .clickable { onToggle(code) }.heightIn(min = 40.dp).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val ink = if (on) Color.White else C.muted

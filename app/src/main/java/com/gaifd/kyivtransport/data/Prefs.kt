@@ -27,6 +27,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("only_mine", false)
         set(v) = sp.edit().putBoolean("only_mine", v).apply()
 
+    /** Линии, показанные в режиме метро. */
+    var metroLines: Set<String>
+        get() = sp.getStringSet("metro_lines", setOf("М1", "М2", "М3"))!!.toSet()
+        set(v) = sp.edit().putStringSet("metro_lines", v).apply()
+
     /** Когда последний раз проверяли свежие маршруты и метка скачанного файла. */
     var routesCheckedAt: Long
         get() = sp.getLong("routes_checked", 0)
