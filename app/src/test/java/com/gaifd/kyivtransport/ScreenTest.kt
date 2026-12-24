@@ -66,7 +66,7 @@ class ScreenTest {
         shot("2-stop")
         rule.onAllNodesWithText("до этой", substring = true).onFirst().performClick()
         shot("3-vehicle")
-        rule.onNodeWithText("МАЗ-215 · 2020").assertExists()
+        rule.onNodeWithText("низкий пол").assertExists()
         rule.onNodeWithText("гармошка").assertExists()
         rule.onNodeWithText("Весь маршрут", substring = true).performClick()
         shot("4-route")

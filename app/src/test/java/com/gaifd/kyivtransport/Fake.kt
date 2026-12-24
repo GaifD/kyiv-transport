@@ -11,11 +11,8 @@ object Fake {
         Network.parse(GZIPInputStream(File("src/main/assets/routes.bin").inputStream()).use { it.readBytes().toString(Charsets.UTF_8) })
     }
 
-    private val boards = mapOf(
-        Kind.TRAM to listOf("5014", "764", "5823"), Kind.TROLLEY to listOf("4376", "2351"), Kind.BUS to listOf("8252", "7867", "4664"),
-    )
-
-    private fun board(kind: Kind, n: Int) = boards[kind]?.let { it[n % it.size] }
+    /** Настоящие борта, все — сочленённые с низким полом: маршруты меняются, а проверка не должна от них зависеть. */
+    private val boards = mapOf(Kind.TRAM to "5014", Kind.TROLLEY to "4376", Kind.BUS to "4664")
 
     /** По машине на каждые ~4 км каждого направления, стоят точно на линиях. */
     fun vehicles(nowSec: Long = System.currentTimeMillis() / 1000): List<Vehicle> {
@@ -26,7 +23,7 @@ object Fake {
                     val (la, lo) = l.pointAt(m)
                     n++
                     Vehicle(
-                        "v$n", r.kind, r.number, r.id, board(r.kind, n), la, lo,
+                        "v$n", r.kind, r.number, r.id, boards[r.kind], la, lo,
                         l.project(la, lo).heading.toFloat(), 12f + n % 20, nowSec - n % 70,
                     )
                 }
