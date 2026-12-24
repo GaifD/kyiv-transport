@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Check matching
-        run: python3 tools/test_refine.py
+        run: python3 tools/test_refine.py && python3 tools/test_fleet.py
       - name: Build route data
         run: python3 tools/build_routes.py
       - name: Commit if changed

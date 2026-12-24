@@ -51,7 +51,7 @@ fun SettingsContent(
         val date = net?.version?.takeIf { it.length == 8 }?.let { "${it.drop(6)}.${it.substring(4, 6)}.${it.take(4)}" }
         Note(
             (date?.let { "Маршруты от $it.\n" } ?: "") +
-                "Машины — портал открытых данных Киева (data.kyivcity.gov.ua), КП «Київпастранс». " +
+                "Машины и их модели — портал открытых данных Киева (data.kyivcity.gov.ua), КП «Київпастранс». " +
                 "Линии и остановки — © участники OpenStreetMap (ODbL) и данные города. " +
                 "Время прибытия приложение считает само.",
         )

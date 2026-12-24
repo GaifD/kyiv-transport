@@ -157,7 +157,13 @@ class RouteInfo(val id: String, val number: String, val kind: Kind, val name: St
 class Track(val vehicle: Vehicle, val route: RouteInfo, val line: RouteLine, val meters: Double)
 
 /** Все маршруты и остановки. Неизменяемый: собирается один раз при запуске. */
-class Network(val version: String, val built: String, val stops: List<Stop>, val routes: List<RouteInfo>) {
+class Network(
+    val version: String,
+    val built: String,
+    val stops: List<Stop>,
+    val routes: List<RouteInfo>,
+    val fleet: Fleet = Fleet.EMPTY,
+) {
     private val byId = routes.associateBy { it.id }
     private val byKey = routes.associateBy { it.key.lowercase() }
 
@@ -213,7 +219,8 @@ class Network(val version: String, val built: String, val stops: List<Stop>, val
     }
 
     companion object {
-        fun parse(text: String): Network {
+        /** spareFleet — откуда взять модели машин, если в самом файле их нет. */
+        fun parse(text: String, spareFleet: () -> Fleet? = { null }): Network {
             val j = JSONObject(text)
             val sa = j.getJSONArray("stops")
             val stops = List(sa.length()) {
@@ -233,7 +240,9 @@ class Network(val version: String, val built: String, val stops: List<Stop>, val
                 }.filter { it.lat.size >= 2 }
                 if (dirs.isNotEmpty()) routes.add(RouteInfo(id, r.getString("n"), Kind.fromCode(id), r.optString("name"), dirs))
             }
-            return Network(j.optString("v"), j.optString("built"), stops, routes)
+            // Без моделей приложение проживёт, без маршрутов — нет: ошибка в моделях не должна портить остальное.
+            val fleet = runCatching { Fleet.parse(j.optJSONObject("fleet")) }.getOrNull() ?: spareFleet() ?: Fleet.EMPTY
+            return Network(j.optString("v"), j.optString("built"), stops, routes, fleet)
         }
 
         /** Google encoded polyline → широты и долготы. */
@@ -291,7 +300,9 @@ object Routes {
             val saved = runCatching { file(ctx).takeIf { it.exists() }?.let { unpack(it.readBytes()) } }.getOrNull()
             pending = false
             // После обновления приложения файл в APK может быть новее скачанного.
-            saved?.takeIf { builtOf(it) > builtOf(bundled) }?.let { runCatching { Network.parse(it) }.getOrNull() }
+            saved?.takeIf { builtOf(it) > builtOf(bundled) }?.let { fresh ->
+                runCatching { Network.parse(fresh) { Fleet.parse(JSONObject(bundled).optJSONObject("fleet")) } }.getOrNull()
+            }
                 ?: Network.parse(bundled)
         }
     }

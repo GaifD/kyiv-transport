@@ -1,8 +1,10 @@
 package com.gaifd.kyivtransport
 
 import com.gaifd.kyivtransport.data.Arrivals
+import com.gaifd.kyivtransport.data.Kind
 import com.gaifd.kyivtransport.data.Live
 import com.gaifd.kyivtransport.data.Search
+import com.gaifd.kyivtransport.data.Vehicle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -57,6 +59,22 @@ class DataTest {
         assertEquals(0, a.eta(t, 5, now)!!.stopsLeft)
         assertNull("старая отметка", a.eta(t, 6, now + 700))
         assertTrue(a.at(l.stops[7], now).any { it.track.vehicle.id == "x" })
+    }
+
+    private fun car(kind: Kind, board: String?) = net.fleet.of(Vehicle("x", kind, "1", null, board, 50.4, 30.5, null, null, null))
+
+    @Test fun modelByBoardNumber() {
+        val maz = car(Kind.BUS, "4664")!!
+        assertEquals("МАЗ-215", maz.name)
+        assertTrue(maz.lowFloor && maz.articulated)
+        assertEquals(2020, maz.year)
+        // Борт 4201 есть и у троллейбуса, и у автобуса — это разные машины.
+        assertEquals("PTS T12309", car(Kind.TROLLEY, "4201")!!.name)
+        assertEquals("МАЗ-107", car(Kind.BUS, "4201")!!.name)
+        // В реестре «027», в потоке машин «27».
+        assertEquals("Tatra T6B5", car(Kind.TRAM, "27")!!.name)
+        assertNull(car(Kind.BUS, "99999"))
+        assertNull(car(Kind.BUS, null))
     }
 
     @Test fun searchUnderstandsRussian() {

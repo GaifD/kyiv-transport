@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.gaifd.kyivtransport.data.Arrival
 import com.gaifd.kyivtransport.data.Arrivals
 import com.gaifd.kyivtransport.data.Kind
+import com.gaifd.kyivtransport.data.Model
 import com.gaifd.kyivtransport.data.Network
 import com.gaifd.kyivtransport.data.RouteInfo
 import com.gaifd.kyivtransport.data.RouteLine
@@ -388,6 +390,30 @@ private fun TimelineRow(stop: Stop, i: Int, line: RouteLine, kind: Kind, eta: Ar
 
 // ─────────────────────────── Машина ───────────────────────────
 
+/** «МАЗ-215 · 2020» и чем эта машина удобна. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ModelLine(m: Model) {
+    FlowRow(
+        Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            listOfNotNull(m.name, m.year?.toString()).joinToString(" · "),
+            Modifier.align(Alignment.CenterVertically).padding(end = 4.dp), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
+        )
+        if (m.lowFloor) Tag("низкий пол")
+        if (m.articulated) Tag("гармошка")
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FlowRowScope.Tag(text: String) = Text(
+    text, Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(8.dp)).background(C.sunken).padding(horizontal = 9.dp, vertical = 4.dp),
+    fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+)
+
 @Composable
 fun VehiclePanel(env: Env, v: Vehicle) {
     val t = env.arrivals.track(v.id)
@@ -402,6 +428,7 @@ fun VehiclePanel(env: Env, v: Vehicle) {
                 )
                 PlainButton(Icons.Filled.Close, "Закрыть", onClick = env.close)
             }
+            env.net?.fleet?.of(v)?.let { ModelLine(it) }
             val age = v.ageSec(env.nowSec) ?: 0
             if (age > 300) Text(
                 "Машина не выходила на связь ${ago(age)} — сейчас она может быть в другом месте.",

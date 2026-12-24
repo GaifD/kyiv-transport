@@ -58,6 +58,19 @@ class RoutesUpdateTest {
         assertFalse(File(ctx.filesDir, "routes.bin").exists())
     }
 
+    /** Скачанный файл мог быть собран до появления моделей — тогда они берутся из приложения. */
+    @Test fun modelsSurviveOldFormat() {
+        Routes.reset(ctx)
+        val old = org.json.JSONObject(text).apply { remove("fleet") }
+        // Порядок полей в файле важен для даты, поэтому режем текст, а не сохраняем JSON заново.
+        val cut = text.substring(0, text.indexOf(",\"fleet\":")) + "}"
+        assertEquals(old.length(), org.json.JSONObject(cut).length())
+        File(ctx.filesDir, "routes.bin").writeBytes(gz(cut.replaceFirst(Fake.net.built, "2099-01-01")))
+        val net = reload()
+        assertEquals("2099-01-01", net.built)
+        assertEquals(Fake.net.fleet.size, net.fleet.size)
+    }
+
     @Test fun olderOrBrokenSavedFileIsIgnored() {
         for (bytes in listOf(gz(dated("2020-01-01")), "мусор".toByteArray())) {
             Routes.reset(ctx)
